@@ -6,17 +6,22 @@ report is generated from the frozen outputs, not transcribed from them.
 
 **Date.** Runs and audit 2026-11-27; report 2026-11-28.
 
-**Scope.** A descriptive comparison of two search engines on one public dataset under a shared
-parameter set. It reports what each engine output and why the raw summary figures differ. It does
-not establish which engine is more sensitive or more accurate.
+**Scope.** A comparison of two search engines on one public dataset under a shared parameter set.
+It reports what each engine output, why the raw summary figures differ, and how many target
+identifications each engine recovered at a common nominal 1% PSM FDR. The last of these is a
+sensitivity measurement for these two configured pipelines on this sample; it does not establish a
+general ranking of the engines, because the two operating points are not equally stringent
+(Section 4.1) and one injection per condition cannot support a generalisation.
 
 ---
 
 ## 1. Question
 
 Two engines, ProSE (OpenMS) and Sage, were run on the two conditions of PXD028735 with the same
-database, the same digestion/enzyme rules, the same tolerances, the same fixed and variable
-modifications, and the same 1% FDR targets. The questions were:
+database, the same trypsin-family digestion rules apart from one proline rule that only ProSE
+applied (Section 4.1), the same tolerances, the same fixed and variable modifications, and a common
+nominal 1% PSM FDR target. The primary measurement is the number of target identifications each
+engine recovers at that threshold (Section 9); the questions were:
 
 1. How many PSMs, peptides and proteins does each engine report at 1% FDR?
 2. Do the engines' own summary figures agree with their serialized output?
@@ -25,6 +30,8 @@ modifications, and the same 1% FDR targets. The questions were:
 
 Question 3 turned out to be the substantive one: two of the three headline discrepancies are
 reporting artefacts, and one is a classification error in the first version of the comparison.
+Settling them is a prerequisite for the comparison rather than a substitute for it: once every
+figure is counted on a like-for-like basis, the identification yield in Section 9 stands on its own.
 
 ## 2. Data
 
@@ -60,12 +67,16 @@ Environment: WSL2 Ubuntu 24.04, 4 vCPU, 11 GiB RAM. Both engines were given 4 th
 
 ## 4. Parameter alignment
 
-The ProSE invocation was built flag by flag against the Sage configuration. Alignment is exact for
-every parameter both engines expose.
+The ProSE invocation was built flag by flag against the Sage configuration. Of the 23 rows below,
+11 state a setting both engines executed, 11 are approximately comparable (same intent, different
+semantics or a different stage of the search), and one has no counterpart. Two differences the table
+cannot express are quantified in Section 4.1, and one row (fragment m/z window) records a setting
+Sage silently discarded. Different internal algorithms are part of what is being compared; what the
+table has to establish is that the search conditions match, and Section 4.1 states where they do not.
 
 | Parameter | ProSE setting | Sage setting |
 |---|---|---|
-| Enzyme | `Trypsin` | `cleave_at = KR`, `c_terminal = true` |
+| Enzyme | `Trypsin` (no cleavage before P) | `cleave_at = KR`, `c_terminal = true`, `restrict` unset (cleaves before P) |
 | Specificity | `enzyme_specificity full` | `semi_enzymatic = false` |
 | Peptide length | `min_size 7`, `max_size 50` | `min_len 7`, `max_len 50` |
 | Missed cleavages | `2` | `2` |
@@ -74,13 +85,13 @@ every parameter both engines expose.
 | Precursor charge | `2`–`4` | `[2, 4]` |
 | Isotope error | `-1`–`2` | `[-1, 2]` |
 | Fragment tolerance | `0.02 Da` | `da [-0.02, 0.02]` |
-| Fragment m/z window | `150`–`2000` | `fragment_min_mz 150`, `fragment_max_mz 2000` |
+| Fragment m/z window | `150`–`2000` | none applied — `fragment_min_mz`/`fragment_max_mz` are not fields of this Sage version and were ignored |
 | Min. ion index | `2` | `2` |
 | Max. fragment charge | `3` | `3` |
 | Deisotope | `true` | `true` |
 | Min. matched ions | `4` | `min_matched_peaks 4` |
 | Fixed modification | `Carbamidomethyl (C)` | `C: 57.02146` |
-| Variable modifications | `Oxidation (M)`, `Acetyl (Protein N-term)` | `M: 15.9949`, `[^: 42.010565` |
+| Variable modifications | `Oxidation (M)`, `Acetyl (Protein N-term)` | `M: 15.9949`, `[^: 42.010567` (input JSON: 42.010565) |
 | Max. variable mods | `2` | `2` |
 | Report top hits | `1` | `report_psms 1` |
 | Decoys | internal, `DECOY_` prefix | internal, `rev_` tag |
@@ -89,10 +100,41 @@ every parameter both engines expose.
 | Protein grouping | not produced | `protein_grouping = true` at 1% peptide FDR |
 | Quantification | none | LFQ disabled |
 
-Residual, non-alignable differences are internal to each engine: ProSE's automatic
-resolution-aware peak cap versus Sage's `min_peaks 15 / max_peaks 150`, and each engine's own
-scoring function (OpenMS HyperScore versus `SageHyperScore` plus an LDA discriminant). These are
-part of what is being compared, not configuration drift.
+Residual differences are internal to each engine and are part of what is being compared, not
+configuration drift: ProSE's automatic resolution-aware peak cap versus Sage's `min_peaks 15 /
+max_peaks 150`; ProSE's cap of 50 scored candidates per spectrum versus Sage scoring every candidate
+inside the precursor window; and each engine's own score (OpenMS HyperScore versus `SageHyperScore`
+plus an LDA discriminant, which is also the score Sage's q-values rank on).
+
+### 4.1 Where the two searches were not identical
+
+Four differences are demonstrable from the frozen evidence, and they are the ones that put the two
+1% cuts on slightly different footings:
+
+* **Digestion.** ProSE's `Trypsin` does not cleave before proline; this run's Sage configuration has
+  `restrict` unset and therefore does. The digestion difference affects approximately 1.0% of Sage
+  PSMs under the C-terminal pre-proline cleavage definition used for this estimate. This estimate
+  does not include additional peptides whose N-terminal cleavage context is also incompatible with
+  ProSE's digestion rule. The exact magnitude depends on the peptide-occurrence definition;
+  excluding the estimated affected subset does not eliminate Sage's higher observed PSM yield.
+* **Fragment window.** ProSE restricted fragment ions to 150–2000 m/z; the keys that were meant to
+  set the same window for Sage are not fields of the version that ran and were ignored, so Sage
+  indexed every b/y ion. The effect on either count cannot be measured from the frozen outputs.
+* **Score basis.** ProSE's q-values rank `ln(hyperscore)`; Sage's `spectrum_q` ranks the LDA
+  discriminant. Sorting by Sage's discriminant score produces a monotonic spectrum-q ordering apart
+  from 32 tie-level exceptions in condition A (105,726 rows) and 38 in condition B (107,623 rows).
+  These exceptions occur within groups sharing identical printed discriminant scores; the largest
+  observed discrepancies are 1.7 × 10⁻⁵ in A and 2.3 × 10⁻⁵ in B. Sorting by hyperscore produces
+  substantially more q-value ordering violations. The two 1% cuts therefore select different spectra
+  by construction, though both threshold the same nominal quantity.
+* **Estimator.** OpenMS assigns q = D/T (decoys at or above the score, over targets at or above it);
+  Sage assigns (D + 1)/T. The pseudo-count admits at most one fewer decoy at these target counts
+  (~0.002 percentage points), in the conservative direction for Sage.
+
+None of these is a reason to withhold the comparison. Each is a property of the two configurations
+that can be named, bounded where the evidence allows, and left as an open qualification where it
+cannot. The PSM and peptide yields in Section 9 are therefore reported as observed, at a common
+nominal threshold, with these differences stated rather than used to disqualify the numbers.
 
 ## 5. Execution protocol
 
@@ -114,13 +156,21 @@ also asserts the identities in Table 5; no table entry is copied from an engine'
 line without being reconstructed. The few numbers quoted only in the text come from the audit
 scripts and are marked as such.
 
-* **PSM** — one `PeptideIdentification` element (ProSE idXML) or one TSV row (Sage).
-* **Threshold** — 1% FDR, inclusive (`q ≤ 0.01`), at each engine's native PSM-level score
-  (`score` under `score_type="q-value"` for ProSE; `spectrum_q` for Sage).
+* **PSM** — one `PeptideIdentification` element (ProSE idXML) or one TSV row (Sage). Both engines
+  emit exactly one hit per spectrum (`report:top_hits 1`; `report_psms 1`), so a PSM count in either
+  column is a count of spectra identified.
+* **Threshold** — a common nominal 1% PSM FDR, inclusive (`q ≤ 0.01`), at each engine's native
+  PSM-level score (`score` under `score_type="q-value"` for ProSE; `spectrum_q` for Sage). *Nominal*
+  is meant literally: the two operating points share a target, which is not a demonstration that
+  they have identical statistical stringency, because they rank different candidate sets on
+  different scores. The estimators also differ — OpenMS assigns q = D/T, Sage (D + 1)/T — which at
+  these target counts moves the cut by at most one decoy.
 * **Peptide** — distinct sequence string as the engine writes it. ProSE embeds modifications in
   parentheses (`M(Oxidation)`); Sage uses bracketed mass shifts (`M[+15.9949]`). "Bare" means the
   modification token is stripped. Bare sequences still differ in N-terminal annotation conventions,
-  so peptides are only ever compared within an engine.
+  so peptide identities are only ever compared within an engine. Peptide counts are compared across
+  engines on one basis only: distinct sequences carried by target-class PSMs at the common 1% PSM
+  threshold (Section 9).
 * **Protein** — a surviving `ProteinHit` accession (ProSE) or an accession with
   `protein_q ≤ 0.01` (Sage). ProSE protein hits and Sage protein groups are different objects and
   are never pooled or ranked against each other.
@@ -146,7 +196,7 @@ are measurements.
 
 ### Table 1 — PSM level
 
-All engine-native q thresholds are 1% and inclusive. ProSE removes decoy PSMs and their protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; Sage writes targets and decoys alike.
+All engine-native q thresholds are a common nominal 1% PSM FDR and inclusive; the shared target is not a claim that the two operating points have identical statistical stringency (Section 4.1). ProSE removes decoy PSMs and their protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; Sage writes targets and decoys alike.
 
 | Metric | ProSE A | ProSE B | Sage A | Sage B |
 |---|---:|---:|---:|---:|
@@ -163,7 +213,7 @@ All engine-native q thresholds are 1% and inclusive. ProSE removes decoy PSMs an
 
 ### Table 2 — Distinct peptide sequences
 
-A peptide is counted once per class it appears in; the two engines write different sequence syntaxes, so only within-engine comparisons are made. *Modified* is the engine's own string (OpenMS `M(Oxidation)` vs Sage `M[+15.9949]`); *bare* has modification tokens stripped.
+A peptide is counted once per class it appears in; the two engines write different sequence syntaxes, so sequence identities are only ever compared within an engine — counts are compared across engines in Section 9. *Modified* is the engine's own string (OpenMS `M(Oxidation)` vs Sage `M[+15.9949]`); *bare* has modification tokens stripped.
 
 | Metric | ProSE A | ProSE B | Sage A | Sage B |
 |---|---:|---:|---:|---:|
@@ -177,7 +227,7 @@ A peptide is counted once per class it appears in; the two engines write differe
 | Entrapment only | 19 | 17 | 122 | 95 |
 | Target, no surviving protein reference | 857 | 847 | 0 | 0 |
 
-Rows 7–9 for Sage are taken at the PSM threshold (`spectrum_q ≤ 0.01`). Under Sage's own peptide threshold the same classes are smaller; the engine's reported peptide total and its pure-target part are unaffected by that difference:
+Rows 7–9 for Sage are taken at the PSM threshold (`spectrum_q ≤ 0.01`). The engine's reported peptide total and its pure-target part, however, come from Sage's separate peptide-level stage, so they are not on the same basis as the ProSE rows above them: at the common PSM threshold the same set is 38,181 (A) / 38,455 (B) distinct sequences, 1,306 / 1,186 more. Section 9 makes that like-for-like comparison; the `peptide_q` sets are:
 
 | Sage peptide set | Sage A | Sage B |
 |---|---:|---:|
@@ -258,6 +308,10 @@ passing
 `runner.rs` logs that return value verbatim as "target peptide-spectrum matches". The arithmetic
 closes to the unit on both runs (Table 5), so this is a reconciliation rather than a coincidence.
 
+The peptide-level counter in the same crate (`fdr.rs`, `Competition::assign_q_value`) does test
+`!score.decoy`, which is why the 36,875 / 37,269 peptide figure is target-only; only the
+spectrum-level counter lacks the test.
+
 **Consequence.** The logged figure is a counter over the target+decoy block. It is named here
 **Sage logged PSM counter (includes decoys)** and is never used as a target count. The target
 count — **Sage target PSMs from serialized TSV (label == 1, `spectrum_q ≤ 0.01`)** — is
@@ -308,22 +362,46 @@ therefore produced by different procedures even though both are "unique peptides
 
 Three descriptive observations survive the audit:
 
-1. Sage reports more pure-target PSMs and more pure-target peptides than ProSE in both conditions.
+1. Sage reports more target PSMs and more target peptides than ProSE in both conditions (on both
+   the target-class and the more conservative pure-target basis).
 2. ProSE reports more non-entrapment protein identifications than Sage in both conditions.
 3. The two engines attribute different amounts of evidence to the entrapment proteins.
 
-These are observations about two specific pipelines on two specific injections. They are not
-evidence of superior sensitivity: the engines differ in scoring, decoy generation, q-value
-estimation, peptide-level FDR, protein inference and grouping, and no ground truth for the
-endogenous peptides exists in this design.
+Observation 1 is the experiment's primary measurement, and it is like-for-like. Both engines emit
+exactly one hit per spectrum, so these are counts of spectra identified at a common nominal 1% PSM
+FDR, using target-only rows:
+
+| Condition | ProSE target PSMs | Sage target PSMs | Sage increase |
+|---|---:|---:|---:|
+| A | 45,723 | 54,830 | 19.9% |
+| B | 47,252 | 55,756 | 18.0% |
+
+As a share of all MS2 spectra that is 41.8% / 42.5% (ProSE) against 50.1% / 50.2% (Sage), and as a
+share of the spectra each engine scored at all, 47.0% / 47.7% against 51.9% / 51.8% — the difference
+does not depend on the denominator. At the same threshold the peptide sets are 31,991 / 32,465
+against 38,181 / 38,455 (+19.4% / +18.5%).
+
+On this dataset, under these two configurations, Sage recovers more target identifications at 1% FDR
+than ProSE. That is the comparison the experiment was built to make, and it is what the numbers
+above show. What they do not show is a general ranking of the engines: there is one injection per
+condition, two of the shared conditions did not carry over exactly (Section 4.1 — the proline-rule
+difference affects approximately 1.0% of Sage's PSMs under the C-terminal pre-proline cleavage
+definition used for this estimate), and scoring, candidate caps, peak selection, decoy generation,
+peptide-level FDR and protein inference differ by design. Those are the algorithms under test, not
+measurement errors, but they do mean the two 1% cuts are not equally strict. *Nominal* in the
+threshold is therefore exact in both directions: same target, not same stringency. With no ground
+truth for the endogenous peptides, these are yields, not correctness.
+
 
 Two comparisons are explicitly *not* made:
 
 * **ProSE protein hits vs Sage protein groups.** ProSE serializes no grouping (0 `ProteinGroup`
   elements) and counts any supporting peptide; Sage counts proteotypic-only support and then groups.
   5,709 / 5,755 and 5,380 / 5,336 are different quantities.
-* **Peptide totals across engines.** The sequences use different modification syntaxes and different
-  N-terminal conventions; no cross-engine peptide identity was computed.
+* **Peptide identities across engines.** The sequences use different modification syntaxes and
+  different N-terminal conventions, and no cross-engine identity mapping was computed, so overlap,
+  unique-to-either and per-sequence recovery are not reported. Counts at a common threshold are
+  compared above; the sets behind them are not.
 
 Entrapment counts are in the tens to low hundreds of PSMs. They are not precise false-discovery
 estimates: with one injection per condition and a single decoy generation scheme per engine, they
@@ -344,7 +422,10 @@ reported.
 5. **One injection per condition, no repeats.** The experiment establishes observed results, not
    run-to-run reproducibility.
 6. **Entrapment denominators are small**, so entrapment ratios are coarse.
-7. **Residual parameter differences remain** in peak handling and scoring, by construction.
+7. **Residual parameter differences remain** in peak handling, candidate generation and scoring,
+   by construction. Two settings the two configurations were meant to share also did not carry over:
+   Sage's fragment m/z window was ignored, and its digest lacked the proline rule. Section 4.1
+   quantifies both where the frozen evidence allows and marks what it cannot.
 
 None of these invalidate the comparison; each bounds what it can be used to claim.
 

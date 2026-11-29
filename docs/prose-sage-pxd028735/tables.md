@@ -1,6 +1,6 @@
 ### Table 1 — PSM level
 
-All engine-native q thresholds are 1% and inclusive. ProSE removes decoy PSMs and their protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; Sage writes targets and decoys alike.
+All engine-native q thresholds are a common nominal 1% PSM FDR and inclusive; the shared target is not a claim that the two operating points have identical statistical stringency (Section 4.1). ProSE removes decoy PSMs and their protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; Sage writes targets and decoys alike.
 
 | Metric | ProSE A | ProSE B | Sage A | Sage B |
 |---|---:|---:|---:|---:|
@@ -17,7 +17,7 @@ All engine-native q thresholds are 1% and inclusive. ProSE removes decoy PSMs an
 
 ### Table 2 — Distinct peptide sequences
 
-A peptide is counted once per class it appears in; the two engines write different sequence syntaxes, so only within-engine comparisons are made. *Modified* is the engine's own string (OpenMS `M(Oxidation)` vs Sage `M[+15.9949]`); *bare* has modification tokens stripped.
+A peptide is counted once per class it appears in; the two engines write different sequence syntaxes, so sequence identities are only ever compared within an engine — counts are compared across engines in Section 9. *Modified* is the engine's own string (OpenMS `M(Oxidation)` vs Sage `M[+15.9949]`); *bare* has modification tokens stripped.
 
 | Metric | ProSE A | ProSE B | Sage A | Sage B |
 |---|---:|---:|---:|---:|
@@ -31,7 +31,7 @@ A peptide is counted once per class it appears in; the two engines write differe
 | Entrapment only | 19 | 17 | 122 | 95 |
 | Target, no surviving protein reference | 857 | 847 | 0 | 0 |
 
-Rows 7–9 for Sage are taken at the PSM threshold (`spectrum_q ≤ 0.01`). Under Sage's own peptide threshold the same classes are smaller; the engine's reported peptide total and its pure-target part are unaffected by that difference:
+Rows 7–9 for Sage are taken at the PSM threshold (`spectrum_q ≤ 0.01`). The engine's reported peptide total and its pure-target part, however, come from Sage's separate peptide-level stage, so they are not on the same basis as the ProSE rows above them: at the common PSM threshold the same set is 38,181 (A) / 38,455 (B) distinct sequences, 1,306 / 1,186 more. Section 9 makes that like-for-like comparison; the `peptide_q` sets are:
 
 | Sage peptide set | Sage A | Sage B |
 |---|---:|---:|

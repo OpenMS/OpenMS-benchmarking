@@ -255,7 +255,9 @@ def main():
 
     # ---------- Table 1: PSMs ----------
     A("### Table 1 — PSM level\n")
-    A("All engine-native q thresholds are 1% and inclusive. ProSE removes decoy PSMs and their "
+    A("All engine-native q thresholds are a common nominal 1% PSM FDR and inclusive; the shared "
+      "target is not a claim that the two operating points have identical statistical stringency "
+      "(Section 4.1). ProSE removes decoy PSMs and their "
       "protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; "
       "Sage writes targets and decoys alike.\n")
     rows = [
@@ -298,7 +300,8 @@ def main():
     # ---------- Table 2: peptides ----------
     A("### Table 2 — Distinct peptide sequences\n")
     A("A peptide is counted once per class it appears in; the two engines write different sequence "
-      "syntaxes, so only within-engine comparisons are made. *Modified* is the engine's own string "
+      "syntaxes, so sequence identities are only ever compared within an engine — counts are compared "
+      "across engines in Section 9. *Modified* is the engine's own string "
       "(OpenMS `M(Oxidation)` vs Sage `M[+15.9949]`); *bare* has modification tokens stripped.\n")
     rows = [
         ["Engine log: unique peptides", num(P["A"]["log_pep"]), num(P["B"]["log_pep"]),
@@ -334,9 +337,14 @@ def main():
     ]
     A(table(["Metric", "ProSE A", "ProSE B", "Sage A", "Sage B"], rows))
     A("")
-    A("Rows 7–9 for Sage are taken at the PSM threshold (`spectrum_q ≤ 0.01`). Under Sage's own "
-      "peptide threshold the same classes are smaller; the engine's reported peptide total and its "
-      "pure-target part are unaffected by that difference:\n")
+    A("Rows 7–9 for Sage are taken at the PSM threshold (`spectrum_q ≤ 0.01`). The engine's reported "
+      "peptide total and its pure-target part, however, come from Sage's separate peptide-level "
+      "stage, so they are not on the same basis as the ProSE rows above them: at the common PSM "
+      "threshold the same set is %s (A) / %s (B) distinct sequences, %s / %s more. Section 9 makes "
+      "that like-for-like comparison; the `peptide_q` sets are:\n"
+      % (num(len(S["A"]["sq_union"])), num(len(S["B"]["sq_union"])),
+         num(len(S["A"]["sq_union"]) - len(S["A"]["pq_union"])),
+         num(len(S["B"]["sq_union"]) - len(S["B"]["pq_union"]))))
     rows = [
         ["Unique peptides, `peptide_q ≤ 0.01`", num(len(S["A"]["pq_union"])), num(len(S["B"]["pq_union"]))],
         ["Pure target", num(len(S["A"]["pq_seq"].get("pure_target", ()))),
