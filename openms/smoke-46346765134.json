@@ -1,0 +1,81 @@
+{
+  "schema": "openms-benchmarking/report/v2",
+  "identity": {
+    "benchmark": "smoke",
+    "benchmark_version": 1,
+    "dataset": "smoke fixture (CometAdapter_3)",
+    "software": {
+      "name": "OpenMS",
+      "version": "f4db2f6c4b68b0c9504094facbeea2d17c1e126e"
+    },
+    "configuration": {
+      "use_ms2rescore": false
+    },
+    "runtime": {
+      "runtime_source": "package",
+      "package": {
+        "filename": "OpenMS-3.7.0-pre-nightly-2026-11-28-Debian-Linux-x86_64.deb",
+        "sha256": "5d2f8ad18129b321c3a6e38a62a6936ec95109eca578f5c91482796ef7a821c6",
+        "archive_dir": "2026.11.29",
+        "date": "2026-11-28"
+      }
+    }
+  },
+  "run": {
+    "run_id": "46346765134",
+    "run_at": "2026-11-30T03:24:39Z",
+    "cache": "none"
+  },
+  "performance": {
+    "wall_time_s": 15.26,
+    "cpu_time_s": 0.33,
+    "peak_rss_kb": 82196,
+    "build": {
+      "wall_time_s": 0.0,
+      "artifact_bytes": 707872388
+    },
+    "stages": [
+      {
+        "name": "decoy_database",
+        "required": true,
+        "exit_code": 0,
+        "wall_time_s": 5.02,
+        "cpu_time_s": 0.02,
+        "peak_rss_kb": 53308,
+        "status": "pass",
+        "reason": ""
+      },
+      {
+        "name": "comet",
+        "required": true,
+        "exit_code": 0,
+        "wall_time_s": 5.19,
+        "cpu_time_s": 0.22,
+        "peak_rss_kb": 82196,
+        "status": "pass",
+        "reason": ""
+      },
+      {
+        "name": "percolator",
+        "required": false,
+        "exit_code": 0,
+        "wall_time_s": 5.05,
+        "cpu_time_s": 0.09,
+        "peak_rss_kb": 65856,
+        "status": "pass",
+        "reason": ""
+      }
+    ]
+  },
+  "metrics": {
+    "verdict": "pass"
+  },
+  "tool_versions": {
+    "FileConverter_version": "3.7.0-pre-nightly-2026-11-28 Nov 29 2026, 01:19:19, Revision: f4db2f6",
+    "CometAdapter_version": "3.7.0-pre-nightly-2026-11-28 Nov 29 2026, 01:19:19, Revision: f4db2f6",
+    "DecoyDatabase_version": "3.7.0-pre-nightly-2026-11-28 Nov 29 2026, 01:19:19, Revision: f4db2f6",
+    "PercolatorAdapter_version": "3.7.0-pre-nightly-2026-11-28 Nov 29 2026, 01:19:19, Revision: f4db2f6",
+    "comet_engine_version": "",
+    "percolator_engine_version": "Exception caught: Percolator version 3.06.0, Build Date Mar 11 2025 11:26:42"
+  }
+}
