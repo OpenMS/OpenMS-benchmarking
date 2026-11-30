@@ -27,6 +27,7 @@ PYTHON_WORKFLOW_STEP = "Run Python test suites"
 SHELL_WORKFLOW_STEP = "Run shell contract tests"
 PYTHON_SCOPE_DIR = "benchmark"
 SHELL_SCOPE_DIRS = ("benchmark", "tests")
+SHELL_OPERATOR_RE = re.compile(r"[|&;<>`$()]")
 
 # Deliberate exclusions: tracked test files intentionally omitted from the
 # lightweight PR CI. Each entry must have a nonempty reason. Exclusions are
@@ -166,7 +167,13 @@ def configured_shell_tests():
                 f"unexpected command in step {SHELL_WORKFLOW_STEP!r}: {command!r}; "
                 "expected one 'bash <test-path>' command per line"
             )
-        tests.append(match.group(1))
+        test_path = match.group(1)
+        if SHELL_OPERATOR_RE.search(test_path):
+            fatal(
+                f"unexpected shell operator in step {SHELL_WORKFLOW_STEP!r}: "
+                f"{command!r}; expected one plain test path after 'bash'"
+            )
+        tests.append(test_path)
     return tests
 
 

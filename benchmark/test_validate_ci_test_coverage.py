@@ -64,6 +64,9 @@ def test_shell_fixture_parser():
     message = expect_fatal("set -euo pipefail\nsh tests/test_one.sh")
     assert "expected one 'bash <test-path>'" in message, message
 
+    message = expect_fatal("set -euo pipefail\nbash tests/test_one.sh|tee")
+    assert "unexpected shell operator" in message, message
+
     message = expect_fatal("set -euo pipefail\nbash tests/test_one.sh", shell="sh")
     assert "must declare shell: bash" in message, message
     print("PASS: shell workflow parser allows comments and explicit bash entries")
