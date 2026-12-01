@@ -19,7 +19,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError:
+    print(
+        "ERROR: PyYAML is required to parse the CI workflow; install PyYAML",
+        file=sys.stderr,
+    )
+    raise SystemExit(2) from None
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pr-checks.yml"
@@ -112,7 +119,7 @@ def _named_step(name):
 
 
 def configured_python_tests():
-    """Python paths in the workflow's explicit ``for f in`` test list."""
+    """Python paths in a loop whose body invokes exactly ``python \"$f\"``."""
     step = _named_step(PYTHON_WORKFLOW_STEP)
     run = step.get("run")
     if not isinstance(run, str):
@@ -123,10 +130,27 @@ def configured_python_tests():
             f"no 'for f in ...; do' test list found in step "
             f"{PYTHON_WORKFLOW_STEP!r}"
         )
+    loop_tail = run[match.end() :]
+    done = re.search(r"^\s*done\s*$", loop_tail, re.MULTILINE)
+    if not done:
+        fatal(f"no closing 'done' found in step {PYTHON_WORKFLOW_STEP!r}")
+    loop_body = loop_tail[: done.start()]
+    if not any(
+        re.fullmatch(r'python\s+"\$f"', line.strip())
+        for line in loop_body.splitlines()
+    ):
+        fatal(
+            f"the test loop in step {PYTHON_WORKFLOW_STEP!r} must invoke "
+            "'python \"$f\"' on its own line"
+        )
     entries = [
         token.rstrip(";") for token in match.group(1).replace("\\", " ").split()
     ]
-    tests = [entry for entry in entries if entry.endswith(".py")]
+    tests = [
+        _normalize_workflow_path(entry)
+        for entry in entries
+        if entry.endswith(".py")
+    ]
     if not tests:
         fatal(
             f"the test list in step {PYTHON_WORKFLOW_STEP!r} contains no .py entries"
@@ -137,10 +161,12 @@ def configured_python_tests():
 def configured_shell_tests():
     """Shell paths in the workflow's explicit ``bash <path>`` commands.
 
-    The accepted shape is intentionally narrow. Apart from comments and
-    ``set -euo pipefail``, every nonblank line must be one ``bash <path>``
-    command. A loop, ``sh`` invocation, pipeline, flag, or other command is a
-    guard configuration error rather than an empty list that could pass.
+    The accepted shape is intentionally narrow. Full-line comments are
+    allowed, followed by an optional exact ``set -euo pipefail`` line. Every
+    other nonblank line must be one ``bash <path>`` command. Inline comments,
+    alternate ``set`` flags such as ``set -eu``, backslash continuations,
+    loops, ``sh`` invocations, pipelines, flags, and other commands are guard
+    configuration errors rather than input that could be parsed ambiguously.
     """
     step = _named_step(SHELL_WORKFLOW_STEP)
     if step.get("shell") != "bash":
@@ -173,8 +199,15 @@ def configured_shell_tests():
                 f"unexpected shell operator in step {SHELL_WORKFLOW_STEP!r}: "
                 f"{command!r}; expected one plain test path after 'bash'"
             )
-        tests.append(test_path)
+        tests.append(_normalize_workflow_path(test_path))
     return tests
+
+
+def _normalize_workflow_path(path):
+    """Return a workflow path without redundant leading ``./`` segments."""
+    while path.startswith("./"):
+        path = path[2:]
+    return path
 
 
 def _python_path_in_scope(path):
@@ -191,6 +224,8 @@ def _shell_path_in_scope(path):
 
 
 def _validate_exclusions(exclusions, label):
+    if not isinstance(exclusions, dict):
+        fatal(f"{label} must be a mapping of test paths to exclusion reasons")
     for path, reason in exclusions.items():
         if not isinstance(reason, str) or not reason.strip():
             fatal(f"{label} entry {path!r} must have a nonempty reason")

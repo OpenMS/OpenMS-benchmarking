@@ -4,6 +4,8 @@
 import contextlib
 import importlib.util
 import io
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -27,12 +29,32 @@ jobs:
 {indented_run}"""
 
 
+def fixture_python_workflow(run):
+    indented_run = "".join(f"          {line}\n" for line in run.splitlines())
+    return f"""
+jobs:
+  tests:
+    steps:
+      - name: {guard.PYTHON_WORKFLOW_STEP}
+        shell: bash
+        run: |
+{indented_run}"""
+
+
 def parse_shell_fixture(run, shell="bash"):
     with tempfile.TemporaryDirectory() as tmp:
         workflow = Path(tmp) / "workflow.yml"
         workflow.write_text(fixture_workflow(run, shell), encoding="utf-8")
         with mock.patch.object(guard, "WORKFLOW", workflow):
             return guard.configured_shell_tests()
+
+
+def parse_python_fixture(run):
+    with tempfile.TemporaryDirectory() as tmp:
+        workflow = Path(tmp) / "workflow.yml"
+        workflow.write_text(fixture_python_workflow(run), encoding="utf-8")
+        with mock.patch.object(guard, "WORKFLOW", workflow):
+            return guard.configured_python_tests()
 
 
 def expect_fatal(run, shell="bash"):
@@ -52,7 +74,7 @@ def test_shell_fixture_parser():
         "set -euo pipefail\n"
         "bash benchmark/test_one.sh\n"
         "  # Keep related workflow checks together.\n"
-        "bash tests/test_two.sh"
+        "bash ./tests/test_two.sh"
     )
     assert tests == ["benchmark/test_one.sh", "tests/test_two.sh"], tests
 
@@ -69,7 +91,67 @@ def test_shell_fixture_parser():
 
     message = expect_fatal("set -euo pipefail\nbash tests/test_one.sh", shell="sh")
     assert "must declare shell: bash" in message, message
+
+    for unsupported in (
+        "set -euo pipefail\nbash tests/test_one.sh # contract test",
+        "set -eu\nbash tests/test_one.sh",
+        "set -euo pipefail\nbash tests/test_one.sh \\\n--verbose",
+    ):
+        message = expect_fatal(unsupported)
+        assert "unexpected command" in message, message
     print("PASS: shell workflow parser allows comments and explicit bash entries")
+
+
+def test_python_fixture_parser():
+    tests = parse_python_fixture(
+        "set -euo pipefail\n"
+        "for f in \\\n./benchmark/test_one.py; do\n"
+        "  echo \"== python $f\"\n"
+        "  python \"$f\"\n"
+        "done"
+    )
+    assert tests == ["benchmark/test_one.py"], tests
+
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        try:
+            parse_python_fixture(
+                "for f in benchmark/test_one.py; do\n  true\ndone"
+            )
+        except SystemExit as exc:
+            assert exc.code == 2, exc.code
+        else:
+            raise AssertionError("a Python loop that does not run its tests must fail")
+    assert "must invoke" in stderr.getvalue(), stderr.getvalue()
+    print("PASS: Python workflow loop must invoke each normalized test path")
+
+
+def test_missing_pyyaml_is_fatal():
+    result = subprocess.run(
+        [sys.executable, "-S", str(GUARD_PATH)],
+        cwd=GUARD_PATH.parent.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2, result
+    assert "PyYAML is required" in result.stderr, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    print("PASS: missing PyYAML exits 2 with a clear fatal error")
+
+
+def test_exclusion_configuration_type():
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        try:
+            guard._validate_exclusions([], "EXCLUDED_TESTS")
+        except SystemExit as exc:
+            assert exc.code == 2, exc.code
+        else:
+            raise AssertionError("a non-mapping exclusion configuration must fail")
+    assert "must be a mapping" in stderr.getvalue(), stderr.getvalue()
+    assert "Traceback" not in stderr.getvalue(), stderr.getvalue()
+    print("PASS: malformed exclusion configuration fails cleanly")
 
 
 def test_shell_mismatch_classes():
@@ -168,6 +250,9 @@ def test_shell_exclusion_policy():
 
 def main():
     test_shell_fixture_parser()
+    test_python_fixture_parser()
+    test_missing_pyyaml_is_fatal()
+    test_exclusion_configuration_type()
     test_shell_mismatch_classes()
     test_shell_mismatch_exit_and_diagnostics()
     test_shell_exclusion_policy()
