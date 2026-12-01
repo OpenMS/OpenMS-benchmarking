@@ -102,8 +102,9 @@ table has to establish is that the search conditions match, and Section 4.1 stat
 
 Residual differences are internal to each engine and are part of what is being compared, not
 configuration drift: ProSE's automatic resolution-aware peak cap versus Sage's `min_peaks 15 /
-max_peaks 150`; ProSE's cap of 50 scored candidates per spectrum versus Sage scoring every candidate
-inside the precursor window; and each engine's own score (OpenMS HyperScore versus `SageHyperScore`
+max_peaks 150`; both engines score at most 50 candidates per spectrum, although they select those
+candidates differently: ProSE uses `scoring:max_candidates_per_spectrum`, whereas Sage retains the
+top 50 by matched peaks; and each engine's own score (OpenMS HyperScore versus `SageHyperScore`
 plus an LDA discriminant, which is also the score Sage's q-values rank on).
 
 ### 4.1 Where the two searches were not identical
@@ -194,7 +195,35 @@ are measurements.
 
 ## 7. Results
 
-@@TABLES@@
+@@TABLES_UPTO_1@@
+
+![ProSE and Sage PSM yield at 1% nominal PSM FDR](figures/psm_yield_1pct.png)
+
+Figure 1. ProSE and Sage PSM yield at 1% nominal PSM FDR. Target PSM counts for ProSE and Sage on
+PXD028735, conditions A and B. ProSE was run without Percolator or any other post-scoring. Sage
+(LDA) is the stock Sage 0.15.0-beta.2 workflow, which unconditionally applies its built-in
+20-feature linear discriminant analysis post-scoring before assigning target-decoy q-values. Sage
+(hyperscore) is a derived re-ranking of the frozen Sage PSM tables on Sage's own pre-LDA hyperscore,
+using Sage's q-value procedure; it is not an independent Sage execution with post-scoring disabled,
+because the pinned binary exposes no such switch. Each condition was searched once per
+configuration, and A and B are different pooled samples rather than replicates, so bars are single
+measurements without error bars. The two Sage bars compare different ranking strategies applied to
+the same frozen Sage search results. ProSE represents an independently executed search pipeline on
+the same dataset.
+
+Table 1 and Figure 1 report the same counts for the configured-pipeline comparison. The first and
+second bars are independently executed searches — ProSE as configured in Section 4, and stock Sage —
+and that pair is the comparison this report is built on and the one Section 9 draws its conclusions
+from. The third bar is not a third executed configuration. It is derived from the frozen Sage output
+by re-ranking the identifications Sage already reported on its own pre-LDA hyperscore and recomputing
+q-values with Sage's procedure; no Sage binary was run with post-scoring disabled, because the pinned
+0.15.0-beta.2 build exposes no configuration, CLI or environment switch for it (Section 4.1, score
+basis). The derived arm therefore adds no new spectra, scores or decoy evidence: it answers what
+Sage's ranking yields without the LDA step, not what a no-rescoring Sage run would produce. The
+distance between the two Sage bars is the contribution of that post-scoring step on this dataset —
+a statement about ranking, which leaves the configured-pipeline comparison in Section 9 unchanged.
+
+@@TABLES_FROM_2@@
 
 ## 8. The three discrepancies, and how each resolves
 
@@ -288,6 +317,11 @@ FDR, using target-only rows:
 | A | 45,723 | 54,830 | 19.9% |
 | B | 47,252 | 55,756 | 18.0% |
 
+Figure 1 plots these two columns next to the derived hyperscore re-ranking of the frozen Sage tables
+(Section 7). That third bar is a ranking variant of the Sage result, not another engine run, so it
+informs the interpretation of the Sage figure without changing the configured-pipeline comparison
+above.
+
 As a share of all MS2 spectra that is 41.8% / 42.5% (ProSE) against 50.1% / 50.2% (Sage), and as a
 share of the spectra each engine scored at all, 47.0% / 47.7% against 51.9% / 51.8% — the difference
 does not depend on the denominator. At the same threshold the peptide sets are 31,991 / 32,465
@@ -343,8 +377,10 @@ None of these invalidate the comparison; each bounds what it can be used to clai
 
 ## 11. Reproducing this report without rerunning any search
 
-Everything in this report is derived from the frozen outputs by one script. The outputs themselves
-stay in the run root used for the experiment, which is not part of this repository:
+Everything in this report is derived from the frozen outputs: the tables and this document by
+`emit_tables.py` and `build_report.py`, Figure 1 by `plot_psm_yield.py`. The outputs themselves
+remain unchanged. They stay in the run root used for the experiment, which is not part of this
+repository:
 
 ```bash
 bash reproduce.sh /path/to/prose-sage-pxd028735   # defaults to ~/prose-sage-pxd028735
@@ -362,6 +398,9 @@ bash reproduce.sh /path/to/prose-sage-pxd028735   # defaults to ~/prose-sage-pxd
    ones printed in Section 7.
 3. Rebuilds this document from `EXPERIMENT_REPORT.template.md` plus the regenerated tables and diffs
    it against the file on disk.
+
+Figure 1 is not regenerated by reproduce.sh; `plot_psm_yield.py --verify --data-root <run root>`
+re-derives its six values from the same frozen outputs.
 
 To regenerate the report after an intentional change, rebuild the table block and then the report:
 
@@ -399,7 +438,7 @@ the audit machine); they are provenance, not repository content.
 
 | Location | Contents |
 |---|---|
-| this directory | this report, its template, `emit_tables.py`, `build_report.py`, `reproduce.sh`, `hashes.sha256`, `tables.md` (the generated Tables 1–5 block) |
+| this directory | this report, its template, `emit_tables.py`, `build_report.py`, `plot_psm_yield.py`, `reproduce.sh`, `hashes.sha256`, `tables.md` (the generated Tables 1–5 block), `figures/` (Figure 1 in PNG, PDF and SVG) |
 | `audit/REPORT.md` | the independent read-only audit, with per-claim evidence tags |
 | `audit/counts2.csv` | authoritative per-class counts, one row per metric |
 | `audit/counts.csv` | first audit pass, superseded classification, retained for provenance |
