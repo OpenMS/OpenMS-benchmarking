@@ -42,8 +42,8 @@ jobs:
       - name: Validate benchmark definitions
         run: python benchmark/validate_definitions.py
 
-      # Fails if a tracked benchmark/test_*.py file is not accounted for in
-      # the explicit list below (missing, stale, duplicated, or out of scope).
+      # Fails if a tracked Python or shell test is not accounted for in the
+      # explicit lists below (missing, stale, duplicated, or out of scope).
       - name: Check test list coverage
         run: python tests/validate_ci_test_coverage.py
 
@@ -59,6 +59,7 @@ jobs:
             benchmark/test_proteobench_compare.py \
             benchmark/test_recover_nightly_results.py \
             benchmark/test_runner_timestamps.py \
+            benchmark/test_validate_ci_test_coverage.py \
             benchmark/report/test_generic_renderer.py \
             benchmark/report/test_v2_schema.py; do
             echo "== python $f"
