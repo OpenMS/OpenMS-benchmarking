@@ -1,6 +1,6 @@
 ### Table 1 — PSM level
 
-All engine-native q thresholds are a common nominal 1% PSM FDR and inclusive; the shared target is not a claim that the two operating points have identical statistical stringency (Section 4.1). ProSE removes decoy PSMs and their protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; Sage writes targets and decoys alike.
+All engine-native q thresholds are a common nominal 1% PSM FDR and inclusive; the shared target is not a claim that the two operating points have identical statistical stringency (Section 4.1). ProSE removes decoy PSMs and their protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; Sage writes targets and decoys alike. The two entrapment rows for ProSE are computed from surviving protein references and are lower bounds: finalization removes references for PSMs whose proteins fail protein FDR. Section 8.5 recomputes them from an independent peptide-to-FASTA mapping (110 / 116 entrapment-only PSMs).
 
 | Metric | ProSE A | ProSE B | Sage A | Sage B |
 |---|---:|---:|---:|---:|
@@ -9,9 +9,9 @@ All engine-native q thresholds are a common nominal 1% PSM FDR and inclusive; th
 | Serialized rows, all labels at threshold | not observable | not observable | 55,377 | 56,312 |
 | **Pure target** | 44,807 | 46,352 | 54,654 | 55,614 |
 | Target+decoy shared | 4 | 1 | — | — |
-| Target-shared entrapment | 31 | 25 | 49 | 43 |
-| Entrapment only | 19 | 18 | 127 | 99 |
-| Target, no surviving protein reference | 862 | 856 | 0 | 0 |
+| Target-shared entrapment (surviving refs) | 31 | 25 | 49 | 43 |
+| Entrapment only (surviving refs; ProSE lower bound, §8.5) | 19 | 18 | 127 | 99 |
+| Target, no surviving protein reference (see §8.5) | 862 | 856 | 0 | 0 |
 | Decoy | not observable | not observable | 409 | 417 |
 | Decoy-entrapment | not observable | not observable | 138 | 139 |
 
@@ -27,9 +27,9 @@ A peptide is counted once per class it appears in; the two engines write differe
 | **Pure target, modified** | 31,094 | 31,586 | 36,767 | 37,190 |
 | Pure target, bare | 30,094 | 30,328 | 35,624 | 35,756 |
 | Target+decoy shared | 4 | 1 | — | — |
-| Target-shared entrapment | 17 | 14 | 25 | 25 |
-| Entrapment only | 19 | 17 | 122 | 95 |
-| Target, no surviving protein reference | 857 | 847 | 0 | 0 |
+| Target-shared entrapment (surviving refs) | 17 | 14 | 25 | 25 |
+| Entrapment only (surviving refs; ProSE lower bound, §8.5) | 19 | 17 | 122 | 95 |
+| Target, no surviving protein reference (see §8.5) | 857 | 847 | 0 | 0 |
 
 Rows 7–9 for Sage are taken at the PSM threshold (`spectrum_q ≤ 0.01`). The engine's reported peptide total and its pure-target part, however, come from Sage's separate peptide-level stage, so they are not on the same basis as the ProSE rows above them: at the common PSM threshold the same set is 38,181 (A) / 38,455 (B) distinct sequences, 1,306 / 1,186 more. Section 9 makes that like-for-like comparison; the `peptide_q` sets are:
 

@@ -17,6 +17,11 @@ Three bars per condition:
                         q = D/T, reverse cumulative minimum). This is what the run would report
                         if the post-scoring step were removed; no Sage binary was run without it.
 
+Bars are drawn in two groups, not on one axis: ProSE and Sage (hyperscore) under no post-scoring,
+and Sage (LDA) separately, because the LDA arm carries a post-scoring stage ProSE does not have.
+Reading across the gap would recreate the unfair raw-versus-rescored comparison this revision
+removes. Common-rescorer arms live in the report's Table 6 and are not plotted here.
+
 Every number below was validated against the frozen run: the same re-ranking applied to
 `sage_discriminant_score` reproduces the published spectrum_q row for row and the published
 1% target counts exactly, which is what licenses the hyperscore arm. `--verify` re-derives all
@@ -47,7 +52,7 @@ DATA = {
     "B": {"ProSE": 47252, "Sage (LDA)": 55756, "Sage (hyperscore)": 31019},
 }
 
-ARM_ORDER = ["ProSE", "Sage (LDA)", "Sage (hyperscore)"]
+ARM_ORDER = ["ProSE", "Sage (hyperscore)", "Sage (LDA)"]
 COLORS = {
     "ProSE": "#2f6db5",
     "Sage (LDA)": "#3f9b52",
@@ -55,20 +60,20 @@ COLORS = {
 }
 EDGE = "#2b2b2b"
 
-TITLE = "ProSE and Sage PSM yield at 1% nominal FDR"
+TITLE = "PSM yield at 1% nominal FDR, by scoring regime"
 
 CAPTION = """\
-Figure 1. ProSE and Sage PSM yield at 1% nominal PSM FDR. Target PSM counts for ProSE and Sage on
-PXD028735, conditions A and B. ProSE was run without Percolator or any other post-scoring. Sage
-(LDA) is the stock Sage 0.15.0-beta.2 workflow, which unconditionally applies its built-in
-20-feature linear discriminant analysis post-scoring before assigning target-decoy q-values. Sage
-(hyperscore) is a derived re-ranking of the frozen Sage PSM tables on Sage's own pre-LDA hyperscore,
-using Sage's q-value procedure; it is not an independent Sage execution with post-scoring disabled,
-because the pinned binary exposes no such switch. Each condition was searched once per
-configuration, and A and B are different pooled samples rather than replicates, so bars are single
-measurements without error bars. The two Sage bars compare different ranking strategies applied to
-the same frozen Sage search results. ProSE represents an independently executed search pipeline on
-the same dataset."""
+Figure 1. PSM yield at 1% nominal PSM FDR, grouped by scoring regime. Left group, no post-scoring:
+ProSE's own raw ln(hyperscore) ranking, and the frozen Sage PSM table re-ranked on Sage's pre-LDA
+hyperscore. The Sage arm is a derived re-ranking, not an independent Sage execution, because the
+pinned 0.15.0-beta.2 binary exposes no switch to disable post-scoring. Right group: stock Sage
+0.15.0-beta.2, which unconditionally applies its built-in 20-feature linear discriminant analysis
+before assigning target-decoy q-values; ProSE has no counterpart arm in these runs. The two groups
+are different scoring regimes, not an engine-versus-engine result, and must not be read across the
+gap. Common-rescorer arms — both engines put through the same Percolator-style linear SVM — are in
+Table 6, from the core team's investigation; they are not plotted here because their inputs are not
+part of this frozen run. Each condition was searched once per configuration, and A and B are
+different pooled samples rather than replicates, so bars are single measurements without error bars."""
 
 
 # --- Verification against the frozen run ---------------------------------------------------
@@ -144,6 +149,18 @@ def verify(root):
 
 
 # --- Figure --------------------------------------------------------------------------------
+def strip_trailing_whitespace(path):
+    """Matplotlib's SVG writer breaks path data across lines, leaving a space before each newline.
+
+    Strip it so `git diff --check` stays clean. Only whitespace at line ends changes; the drawing
+    and every coordinate are untouched.
+    """
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(line.rstrip() for line in lines) + "\n")
+
+
 def render(outdir, dpi):
     import matplotlib
     matplotlib.use("Agg")
@@ -168,22 +185,30 @@ def render(outdir, dpi):
         "svg.hashsalt": "openms-benchmarking-psm-yield",
     })
 
-    fig, axes = plt.subplots(1, 2, figsize=(7.2, 4.3), sharey=True,
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 4.6), sharey=True,
                              gridspec_kw={"wspace": 0.10})
     bar_w = 0.62
-    xs = range(len(ARM_ORDER))
+    # The gap between x=1.0 and x=2.8 separates the two scoring regimes.
+    pos = {"ProSE": 0.0, "Sage (hyperscore)": 1.0, "Sage (LDA)": 2.8}
+    xs = [pos[a] for a in ARM_ORDER]
     ymax = float(max(max(v.values()) for v in DATA.values()))
 
     for ax, cond in zip(axes, ("A", "B")):
         vals = [DATA[cond][arm] for arm in ARM_ORDER]
-        ax.bar(list(xs), vals, width=bar_w,
+        ax.bar(xs, vals, width=bar_w,
                color=[COLORS[a] for a in ARM_ORDER],
                edgecolor=EDGE, linewidth=0.7, zorder=3)
         for x, v in zip(xs, vals):
             ax.text(x, v + ymax * 0.018, "{:,}".format(v), ha="center", va="bottom",
                     fontsize=7, color=EDGE, zorder=4)
-        ax.set_xticks(list(xs))
-        ax.set_xticklabels(["ProSE", "Sage\n(LDA post-scoring)", "Sage\n(hyperscore)"])
+        ax.axvline(1.9, color="#9a9a9a", linewidth=0.8, linestyle=(0, (2, 2)), zorder=1)
+        ax.set_xticks(xs)
+        ax.set_xticklabels(["ProSE\nraw score", "Sage\nraw hyperscore\n(derived)",
+                            "Sage\nbuilt-in LDA"])
+        ax.text(0.5, -0.205, "no post-scoring", ha="center", va="top",
+                fontsize=7.5, color="#444444", transform=ax.get_xaxis_transform())
+        ax.text(2.8, -0.205, "Sage post-scoring", ha="center", va="top",
+                fontsize=7.5, color="#444444", transform=ax.get_xaxis_transform())
         ax.set_title("Condition %s" % cond, fontsize=9, fontweight="bold", pad=6)
         ax.set_ylim(0, ymax * 1.16)
         ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: "%d" % (v / 1000.0)))
@@ -200,14 +225,14 @@ def render(outdir, dpi):
     fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False,
                bbox_to_anchor=(0.5, 0.925), handlelength=1.1, columnspacing=1.6)
     fig.suptitle(TITLE, fontsize=10.5, fontweight="bold", y=0.968)
-    fig.text(0.5, 0.022,
+    fig.text(0.5, 0.025,
              "Single measurement per condition and configuration; no replicates, so no error bars. "
-             "Sage (hyperscore) is a re-ranking of the frozen Sage tables, not a Sage run\n"
-             "with post-scoring disabled.  Counts read from the frozen PXD028735 run; see "
-             "plot_psm_yield.py --verify.",
+             "Groups are scoring regimes, not an engine-versus-engine comparison.\n"
+             "Sage raw is a re-ranking of the frozen Sage tables, not a Sage run with post-scoring "
+             "disabled.  Common-rescorer arms are in Table 6 (core team).",
              ha="center", va="bottom", fontsize=6.3, color="#444444")
 
-    fig.subplots_adjust(left=0.095, right=0.985, top=0.815, bottom=0.185)
+    fig.subplots_adjust(left=0.095, right=0.985, top=0.80, bottom=0.245)
     os.makedirs(outdir, exist_ok=True)
     written = []
     # Fixed metadata so repeated runs are byte-identical.
@@ -220,6 +245,8 @@ def render(outdir, dpi):
     for ext, extra in (("png", {"dpi": dpi}), ("pdf", {}), ("svg", {})):
         path = os.path.join(outdir, "psm_yield_1pct.%s" % ext)
         fig.savefig(path, facecolor="white", metadata=meta[ext], **extra)
+        if ext == "svg":
+            strip_trailing_whitespace(path)
         written.append(path)
     plt.close(fig)
     return written

@@ -4,7 +4,26 @@
 Metrics independently audited and reconciled against source and raw output. Results frozen; this
 report is generated from the frozen outputs, not transcribed from them.
 
-**Date.** Runs and audit 2026-11-27; report 2026-11-28.
+**Date.** Runs and audit 2026-11-27; report 2026-11-28; revised 2026-12-02.
+
+**Revision.** The 2026-12-02 revision responds to the core team's investigation of the same
+`.pin` outputs. Section 9 is rewritten: the earlier reading of the yield gap as an engine
+property is withdrawn, because the comparison put raw ProSE against LDA-rescored Sage. Section 8.5
+replaces the ProSE entrapment counts, which were computed only from the references that survived
+ProSE's protein-FDR finalization. Figure 1 is regrouped by scoring regime and Table 6 reports
+the core team's common-rescorer arms. Table 6 now labels each row's operating point, because the
+core team's LDA count exceeds the all-label count at `spectrum_q ≤ 0.01` and cannot be the same cut;
+8.5 bounds the remaining entrapment discrepancy at protein assignment rather than peptide mapping
+and corrects its own shared-class row; and 9.3 drops the methodologically asymmetric ProSE-versus-Sage
+entrapment contrast and restores the core team's spectrum-level figures, marked as supplied.
+
+Section 8.5 had reported 0 (A) / 0 (B) shared-class PSMs carrying a surviving entrapment
+`protein_ref`; that was incorrect. Reinspecting the frozen idXML gives 31 (A) / 25 (B), the Table 1
+basis, and a separate 1 (A) / 3 (B) carrying no surviving reference. Those shared-class PSMs are
+excluded from the entrapment-only count because they also reference non-entrapment proteins, so
+losing that non-entrapment reference for 13 PSMs per condition is a hypothesis for the core team's
+123/129, not an established explanation. The reproducible entrapment-only counts remain 110/116;
+123/129 is not reproduced here and is not claimed to be false.
 
 **Scope.** A comparison of two search engines on one public dataset under a shared parameter set.
 It reports what each engine output, why the raw summary figures differ, and how many target
@@ -30,8 +49,10 @@ engine recovers at that threshold (Section 9); the questions were:
 
 Question 3 turned out to be the substantive one: two of the three headline discrepancies are
 reporting artefacts, and one is a classification error in the first version of the comparison.
-Settling them is a prerequisite for the comparison rather than a substitute for it: once every
-figure is counted on a like-for-like basis, the identification yield in Section 9 stands on its own.
+A fourth problem, found after the first publication of this report, is not a counting error at all:
+the headline yield comparison put raw ProSE against LDA-rescored Sage and attributed the difference
+to the search engines. Section 9 corrects that. Settling all four is a prerequisite for the
+comparison rather than a substitute for it.
 
 ## 2. Data
 
@@ -197,33 +218,65 @@ are measurements.
 
 @@TABLES_UPTO_1@@
 
-![ProSE and Sage PSM yield at 1% nominal PSM FDR](figures/psm_yield_1pct.png)
+![PSM yield at 1% nominal PSM FDR by scoring regime](figures/psm_yield_1pct.png)
 
-Figure 1. ProSE and Sage PSM yield at 1% nominal PSM FDR. Target PSM counts for ProSE and Sage on
-PXD028735, conditions A and B. ProSE was run without Percolator or any other post-scoring. Sage
-(LDA) is the stock Sage 0.15.0-beta.2 workflow, which unconditionally applies its built-in
-20-feature linear discriminant analysis post-scoring before assigning target-decoy q-values. Sage
-(hyperscore) is a derived re-ranking of the frozen Sage PSM tables on Sage's own pre-LDA hyperscore,
-using Sage's q-value procedure; it is not an independent Sage execution with post-scoring disabled,
-because the pinned binary exposes no such switch. Each condition was searched once per
-configuration, and A and B are different pooled samples rather than replicates, so bars are single
-measurements without error bars. The two Sage bars compare different ranking strategies applied to
-the same frozen Sage search results. ProSE represents an independently executed search pipeline on
-the same dataset.
+Figure 1. PSM yield at 1% nominal PSM FDR, grouped by scoring regime. Left group, no post-scoring:
+ProSE's own raw ln(hyperscore) ranking, and the frozen Sage PSM table re-ranked on Sage's pre-LDA
+hyperscore. The Sage arm is a derived re-ranking, not an independent Sage execution, because the
+pinned 0.15.0-beta.2 binary exposes no switch to disable post-scoring. Right group: stock Sage
+0.15.0-beta.2, which unconditionally applies its built-in 20-feature linear discriminant analysis
+before assigning target-decoy q-values; ProSE has no counterpart arm in these runs. The two groups
+are different scoring regimes, not an engine-versus-engine result, and must not be read across the
+gap. Common-rescorer arms — both engines put through the same Percolator-style linear SVM — are in
+Table 6, from the core team's investigation; they are not plotted here because their inputs are not
+part of this frozen run. Each condition was searched once per configuration, and A and B are
+different pooled samples rather than replicates, so bars are single measurements without error bars.
 
-Table 1 and Figure 1 report the same counts for the configured-pipeline comparison. The first and
-second bars are independently executed searches — ProSE as configured in Section 4, and stock Sage —
-and that pair is the comparison this report is built on and the one Section 9 draws its conclusions
-from. The third bar is not a third executed configuration. It is derived from the frozen Sage output
-by re-ranking the identifications Sage already reported on its own pre-LDA hyperscore and recomputing
-q-values with Sage's procedure; no Sage binary was run with post-scoring disabled, because the pinned
-0.15.0-beta.2 build exposes no configuration, CLI or environment switch for it (Section 4.1, score
-basis). The derived arm therefore adds no new spectra, scores or decoy evidence: it answers what
-Sage's ranking yields without the LDA step, not what a no-rescoring Sage run would produce. The
-distance between the two Sage bars is the contribution of that post-scoring step on this dataset —
-a statement about ranking, which leaves the configured-pipeline comparison in Section 9 unchanged.
+Table 1 and Figure 1 draw on the same ProSE and Sage outputs but do not report the same counts:
+Figure 1 adds the derived Sage raw-hyperscore arm (29,538 / 31,019), which has no counterpart row in
+Table 1, and it separates the arms by scoring regime instead of lining them up as three
+interchangeable bars. The left group is the only like-for-like engine comparison the frozen run
+supports: both arms are ranked on a raw search score, and ProSE yields more target PSMs than Sage
+there (Section 9.1). The right group is Sage's shipped
+pipeline after its built-in LDA. ProSE was not post-scored in these runs, so that bar measures Sage's
+pipeline, not the search engine, and it is not compared with the ProSE bar.
 
 @@TABLES_FROM_2@@
+
+### Table 6 — Common-rescoring comparison (core team)
+
+Supplied by the core team from the same two searches' `.pin` outputs, with one Percolator-style
+linear SVM (3-fold cross-validation by spectrum) applied to both engines. Entrapment-estimated FDP
+is 0.9–1.2% for every row according to that analysis.
+
+| Arm | A | B | Operating point |
+|---|---:|---:|---|
+| ProSE, raw score | 45,723 | 47,252 | nominal 1% PSM FDR (this run) |
+| Sage, raw hyperscore | 29,524 | 31,121 | nominal 1% PSM FDR (core team; this run derives 29,538 / 31,019) |
+| ProSE + common rescorer | 56,103 | 57,482 | entrapment FDP, 0.9–1.2% (core team) |
+| Sage + common rescorer | 55,716 | 57,240 | entrapment FDP, 0.9–1.2% (core team) |
+| Sage + common rescorer + RT features | 57,532 | 58,593 | entrapment FDP, 0.9–1.2% (core team) |
+| Sage built-in LDA | 58,766 | 59,646 | looser FDP-based cut; not the 1% `spectrum_q` threshold, exact definition unavailable |
+
+**The rows are not at one operating point.** The all-label counts at `spectrum_q ≤ 0.01` in this run
+are 55,377 (A) / 56,312 (B). The Sage built-in LDA row, 58,766 / 59,646, exceeds both totals, so it
+cannot be a stricter-or-equal cut on the same `spectrum_q` column; it must reflect a looser FDP-based
+cut or a different score/q-value definition. The exact alternative operating point is not available
+from the frozen run and is not inferred here. The common-rescorer rows are likewise FDP-based
+(0.9–1.2% entrapment-estimated, as supplied), not cuts on this report's `spectrum_q` column. Table 6
+therefore combines different scoring regimes and different operating-point definitions: the rows are
+not interchangeable, no row is silently substituted for another, and the 58,766 / 59,646 row is not
+a discrepancy in the locally verified 54,830 / 55,756 count — it is a different measurement.
+
+**Provenance, and what is not verified here.** None of these rows is regenerated by this
+repository's scripts: the `.pin` files and the rescorer outputs are not part of the frozen run, which
+contains only the engines' final idXML/TSV. The ProSE raw row matches this run exactly. The Sage raw
+row differs from this run's derived hyperscore arm by 14 (A) and 102 (B) — 29,524/31,121 against
+29,538/31,019 — and the source of that difference is not established. The Sage built-in LDA row
+(58,766/59,646) is 3,936/3,890 above the 54,830/55,756 measured from this run's `spectrum_q`; that
+gap is an operating-point difference, not an error in the local count, and neither value is silently
+substituted for the other. The common-rescorer rows, the RT-feature row and the FDP range are
+reported as the core team supplied them and are **not independently verified** in this revision.
 
 ## 8. The three discrepancies, and how each resolves
 
@@ -274,7 +327,9 @@ discarded: the peptide evidence exists. They are not counted as pure target eith
 not attribute them to a protein. On the protein side they are already absent, which is why
 ProSE's 5,709 / 5,755 protein hits do not shrink.
 
-The same correction applies at peptide level: 857 (A) / 847 (B) distinct sequences.
+The same correction applies at peptide level: 857 (A) / 847 (B) distinct sequences. Section 8.5
+shows why this same finalization step also invalidated the entrapment counts in the first version of
+Table 1.
 
 ### 8.3 ProSE's logged unique-peptide figure is a union over classes
 
@@ -299,45 +354,161 @@ Sage runs a separate peptide-level FDR stage (`peptide_q`) before protein infere
 ProSE has no peptide-level stage; its peptides inherit the PSM q-value. The two peptide totals are
 therefore produced by different procedures even though both are "unique peptides at 1% FDR".
 
+### 8.5 Protein-FDR finalization biases the ProSE entrapment count
+
+`FDR:protein 0.01` makes ProSE remove protein references for PSMs whose proteins fail protein FDR
+(`removeDanglingProteinReferences`, Section 8.2). Entrapment hits are concentrated in exactly those
+rows — an entrapment peptide's proteins are often supported by too few peptides to survive picked-
+protein FDR — so an entrapment count built from surviving `protein_refs` is biased downward. The
+first version of Table 1 made that mistake: it reported 19 (A) / 18 (B) entrapment-only PSMs.
+
+The correction is an independent peptide-to-FASTA mapping that ignores the serialized references
+entirely. `verify_entrapment.py` digests the same `entrapment_hye_soce.fasta` with this run's rules
+(trypsin, cleavage after K/R and not before P, 0–2 missed cleavages, length 7–50), maps every
+identified peptide sequence back to the proteins containing it, and classifies a PSM as
+entrapment-only when **every** containing protein carries the `ENTRAPMENT_` prefix. Modifications are
+mass shifts, so the mapping uses the bare sequence.
+
+| ProSE | A | B |
+|---|---:|---:|
+| Entrapment-only PSMs, surviving refs (old Table 1 basis) | 19 | 18 |
+| **Entrapment-only PSMs, independent peptide map** | **110** | **116** |
+| — of which PSMs with no surviving protein reference | 91 | 98 |
+| PSMs with no surviving protein reference (total) | 862 | 856 |
+| — of which map to an entrapment protein (only or shared) | 92 | 101 |
+| Entrapment-only distinct peptide sequences, peptide map | 109 | 115 |
+| Target-only-class PSMs (peptide maps only to non-entrapment proteins) | 45,580 | 47,103 |
+| Shared-class PSMs (peptide maps to entrapment and non-entrapment proteins) | 33 | 33 |
+| — of which carry a surviving entrapment `protein_ref` (Table 1 basis) | 31 | 25 |
+| — of which carry no surviving `protein_ref` | 1 | 3 |
+| — of which carry only non-entrapment references | 1 | 5 |
+| PSMs whose peptide maps to no FASTA entry | 0 | 0 |
+
+Two checks make the mapping auditable rather than asserted: every PSM is classified exactly once
+(0 unmapped sequences in both conditions), and the no-reference split sums to 862/856. The old
+19/18 and the new 110/116 are therefore the same class measured two ways; the difference is the 91/98
+unreferenced entrapment PSMs that the reference-based count could not see.
+
+**The core team's 123/129 is not reproduced here.** The same investigation reports 123 (A) / 129 (B)
+with protein references retained. This independent mapping yields 110/116, a shortfall of exactly 13
+in both conditions. The evidence locates that difference at protein assignment, not at peptide
+mapping:
+
+* Every identified sequence maps to at least one FASTA entry (0 unmapped in both conditions), so no
+  entrapment peptide is missing for want of a digestion or residue rule.
+* Because every sequence already maps, a more permissive mapping rule can only add non-entrapment
+  proteins to a peptide's protein set. That can turn an entrapment-only PSM into a shared one; it
+  cannot turn a shared or non-entrapment PSM into entrapment-only.
+* The restrictive variants tried also reduce the count rather than raise it: 3–4 missed cleavages and
+  cleavage before P leave it unchanged, a fully tryptic rule lowers it, I/L equivalence lowers it,
+  and no non-standard residue occurs in any entrapment sequence.
+* The 33 shared-class PSMs per condition map to both entrapment and non-entrapment proteins. Of
+  these, 31 (A) / 25 (B) already carry a surviving entrapment `protein_ref` — they are exactly
+  Table 1's target-shared-entrapment counts — and are kept out of the entrapment-only class only
+  because they also reference a non-entrapment protein. Dropping that non-entrapment reference for
+  13 of them would move 13 PSMs per condition into the entrapment-only class, so a different
+  protein-level assignment is a plausible route to 13 more per condition — a hypothesis, not a
+  reconciliation.
+
+The remaining explanation is therefore protein assignment or a different retained protein set — for
+example what a `FDR:protein 0` rerun keeps — rather than a peptide residue-mapping rule. **110/116 is
+what the frozen outputs support and is what this report uses.** 123/129 is not claimed to be false:
+it cannot be adjudicated from the finalized output, which discarded ProSE's own peptide-to-protein
+assignment. Adjudication needs the core team's intermediate assignment or a rerun retaining protein
+inference and references (`FDR:protein 0`); either would replace 110/116 only with evidence.
+
 ## 9. What the numbers do and do not show
 
-Three descriptive observations survive the audit:
+### 9.0 The comparison this report previously made, and why it is withdrawn
 
-1. Sage reports more target PSMs and more target peptides than ProSE in both conditions (on both
-   the target-class and the more conservative pure-target basis).
-2. ProSE reports more non-entrapment protein identifications than Sage in both conditions.
-3. The two engines attribute different amounts of evidence to the entrapment proteins.
+The first version compared ProSE as run — no Percolator and no other post-scoring — with stock Sage,
+which unconditionally applies its built-in 20-feature LDA before assigning q-values. It then read the
+resulting ~20% gap (45,723 vs 54,830; 47,252 vs 55,756) as "Sage recovers more target
+identifications". That inference was not supported. The two arms differ in post-scoring, so the gap
+measures the LDA step at least as much as the search. It is withdrawn, and nothing below depends on
+it.
 
-Observation 1 is the experiment's primary measurement, and it is like-for-like. Both engines emit
-exactly one hit per spectrum, so these are counts of spectra identified at a common nominal 1% PSM
-FDR, using target-only rows:
+### 9.1 Raw scores on both sides: ProSE yields more
 
-| Condition | ProSE target PSMs | Sage target PSMs | Sage increase |
+With neither engine's post-scoring applied, at the common nominal 1% PSM FDR:
+
+| Condition | ProSE raw | Sage raw hyperscore | Difference |
 |---|---:|---:|---:|
-| A | 45,723 | 54,830 | 19.9% |
-| B | 47,252 | 55,756 | 18.0% |
+| A | 45,723 | 29,538 | ProSE +54.8% |
+| B | 47,252 | 31,019 | ProSE +52.3% |
 
-Figure 1 plots these two columns next to the derived hyperscore re-ranking of the frozen Sage tables
-(Section 7). That third bar is a ranking variant of the Sage result, not another engine run, so it
-informs the interpretation of the Sage figure without changing the configured-pipeline comparison
-above.
+The ProSE arm is its own ln(hyperscore) ranking. The Sage arm is the frozen Sage table re-ranked on
+Sage's pre-LDA hyperscore with Sage's q-value procedure; it is derived, not a Sage run with
+post-scoring disabled (Section 7). On this basis the ordering reverses: the difference in the old
+headline came from giving Sage a rescoring stage ProSE did not have. The core team's independent
+extraction of the same raw hyperscore counts is 29,524/31,121, within 14/102 of these values
+(Table 6), so the direction does not depend on the re-ranking implementation.
 
-As a share of all MS2 spectra that is 41.8% / 42.5% (ProSE) against 50.1% / 50.2% (Sage), and as a
-share of the spectra each engine scored at all, 47.0% / 47.7% against 51.9% / 51.8% — the difference
-does not depend on the denominator. At the same threshold the peptide sets are 31,991 / 32,465
-against 38,181 / 38,455 (+19.4% / +18.5%).
+### 9.2 The same rescorer on both engines: the engines are close
 
-On this dataset, under these two configurations, Sage recovers more target identifications at 1% FDR
-than ProSE. That is the comparison the experiment was built to make, and it is what the numbers
-above show. What they do not show is a general ranking of the engines: there is one injection per
-condition, two of the shared conditions did not carry over exactly (Section 4.1 — the proline-rule
-difference affects approximately 1.0% of Sage's PSMs under the C-terminal pre-proline cleavage
-definition used for this estimate), and scoring, candidate caps, peak selection, decoy generation,
-peptide-level FDR and protein inference differ by design. Those are the algorithms under test, not
-measurement errors, but they do mean the two 1% cuts are not equally strict. *Nominal* in the
-threshold is therefore exact in both directions: same target, not same stringency. With no ground
-truth for the endogenous peptides, these are yields, not correctness.
+Table 6 applies one Percolator-style linear SVM, with 3-fold cross-validation by spectrum, to both
+engines' `.pin` outputs. On that common basis ProSE is 56,103/57,482 and Sage is 55,716/57,240 — a
+difference of +0.7%/+0.4%, inside the range that the entrapment FDP (0.9–1.2%) and a single
+injection per condition cannot resolve. Adding RT features to Sage gives 57,532/58,593; the ProSE
+common-rescorer arm had no retention-time features, so that row has no ProSE counterpart and is not
+an engine-versus-engine comparison. Sage's built-in LDA gives 58,766/59,646. Those two arms differ
+from the common rescorer in their feature set and implementation, not in the search engine.
 
+Three arms must therefore be kept distinct, and are:
+
+* **Common rescoring** — the same external linear SVM applied to both engines' outputs.
+* **Sage + RT features** — that same rescorer with retention time added; still not Sage's pipeline.
+* **Sage built-in LDA** — Sage's own 20-feature discriminant, applied unconditionally inside the
+  binary. It is *not* the same model as the common rescorer, even though both are linear
+discriminants over PSMs, and the 58,766/59,646 row must not be read as "what the common rescorer
+does to Sage".
+
+### 9.3 What survives, and what does not
+
+Three descriptive observations survive:
+
+1. On raw search score, ProSE yields more target PSMs than Sage in both conditions (9.1).
+2. With the same external rescorer applied to both, the two engines are within about 1% of each
+   other and the ordering is not stable across the feature sets tried (9.2).
+3. ProSE reports more non-entrapment protein identifications than Sage in both conditions, under
+   the different protein definitions of Section 6.
+
+The following claims do **not** survive and are removed: that Sage intrinsically recovers more
+target identifications than ProSE; that the ~20% yield gap measures search-engine performance; and
+that the two engines attribute materially different amounts of evidence to the entrapment proteins.
+The last is not assessable from this run and no numerical cross-engine contrast is made: the
+corrected ProSE count comes from an independent peptide-to-FASTA mapping, whereas the Sage count
+comes from serialized protein references and accession class, and the same mapping was not applied
+to Sage. The two figures are produced by different procedures and are not comparable as an
+engine-versus-engine result; 8.5 treats only the ProSE count and its own discrepancy with the core
+team's number.
+
+Figure 1 now plots the raw pair (9.1) in one group and Sage's post-scored pipeline in a separate
+group; the two groups are not read across. Table 6 adds the common-rescorer arms from the core team's
+investigation. The core team also reports a spectrum-level analysis of the same two runs. It is
+reproduced here as supplied, with approximate notation, and is **not independently recomputed** in
+this revision: approximately 15,000 (A) / 14,500 (B) spectra are accepted by Sage but not by ProSE;
+for approximately 11,000 / 10,600 of those, ProSE's top hit is the same peptide just above the 1%
+cut, with a median q of approximately 3.3%; and approximately 800 spectra per run have no ProSE PSM
+at all. The last group is materially different from the same-peptide group: those spectra do have a
+ProSE candidate at a slightly weaker score, whereas the ~800 have no ProSE identification to compare.
+According to that analysis, spectrum filtering, charge handling and the proline rule do not explain
+the difference.
+
+As a share of all MS2 spectra, the raw ProSE counts are 41.8% / 42.5% and the raw Sage counts are
+27.0% / 27.9%; Sage's post-scored pipeline reaches 50.1% / 50.2%. At the same threshold the peptide
+sets are 31,991 / 32,465 (ProSE) against 38,181 / 38,455 (Sage at `spectrum_q`), but the Sage peptide
+total includes its separate peptide-level stage (8.4), so those two peptide totals are not a
+like-for-like pair either.
+
+What the corrected comparison does **not** show is a general ranking of the engines or of their
+rescoring pipelines. There is one injection per condition, two of the shared conditions did not
+carry over exactly (Section 4.1 — the proline-rule difference affects approximately 1.0% of Sage's
+PSMs under the C-terminal pre-proline cleavage definition used for this estimate), and scoring,
+candidate caps, peak selection, decoy generation, peptide-level FDR and protein inference differ by
+design. The two 1% cuts are not equally strict: *nominal* is exact in both directions, same target,
+not same stringency. With no ground truth for the endogenous peptides, these are yields, not
+correctness.
 
 Two comparisons are explicitly *not* made:
 
@@ -349,10 +520,10 @@ Two comparisons are explicitly *not* made:
   unique-to-either and per-sequence recovery are not reported. Counts at a common threshold are
   compared above; the sets behind them are not.
 
-Entrapment counts are in the tens to low hundreds of PSMs. They are not precise false-discovery
-estimates: with one injection per condition and a single decoy generation scheme per engine, they
-support only the statement that entrapment evidence was detected and how much of it each engine
-reported.
+Entrapment counts are in the tens to low hundreds of PSMs (110/116 for ProSE after correction). They
+are not precise false-discovery estimates: with one injection per condition and a single decoy
+generation scheme per engine, they support only the statement that entrapment evidence was detected
+and how much of it ProSE reported.
 
 ## 10. Limitations
 
@@ -363,8 +534,10 @@ reported.
    documented in `--help`; 0.15.0-beta.2 prints no acknowledgement.
 3. **ProSE decoy evidence is unrecoverable.** Finalization deletes decoys and dangling references,
    so decoy-level classes are *not observable*, not zero.
-4. **The 862 / 856 unreferenced ProSE PSMs cannot be re-attributed** without rerunning the search
-   with protein inference retained, which was out of scope.
+4. **The 862 / 856 unreferenced ProSE PSMs cannot be re-attributed to a protein** without rerunning
+   the search with protein inference retained, which was out of scope. Section 8.5 maps their
+   peptides to the FASTA independently, which assigns 92/101 of them to entrapment proteins but does
+   not recover ProSE's own protein-FDR decision.
 5. **One injection per condition, no repeats.** The experiment establishes observed results, not
    run-to-run reproducibility.
 6. **Entrapment denominators are small**, so entrapment ratios are coarse.
@@ -372,8 +545,15 @@ reported.
    by construction. Two settings the two configurations were meant to share also did not carry over:
    Sage's fragment m/z window was ignored, and its digest lacked the proline rule. Section 4.1
    quantifies both where the frozen evidence allows and marks what it cannot.
+8. **The common-rescorer values are core-team evidence, not this run's.** Table 6's `.pin` inputs
+   and rescorer outputs are not in the frozen run, so they cannot be regenerated here. The Sage raw
+   row differs from this run's derived arm by 14/102, and the Sage built-in LDA row differs from the
+   measured `spectrum_q` count by 3,936/3,890; both differences are unresolved.
+9. **The corrected ProSE entrapment count is 110/116; the core team's 123/129 is not reproduced
+   here and is not claimed to be false.** The 13-per-condition gap is unexplained by the mapping
+   rules tested in 8.5 and needs the core team's assignment or a retained-reference rerun to settle.
 
-None of these invalidate the comparison; each bounds what it can be used to claim.
+None of these invalidate the corrected comparison; each bounds what it can be used to claim.
 
 ## 11. Reproducing this report without rerunning any search
 
@@ -386,7 +566,7 @@ repository:
 bash reproduce.sh /path/to/prose-sage-pxd028735   # defaults to ~/prose-sage-pxd028735
 ```
 
-`reproduce.sh` performs three independent checks and exits non-zero on any mismatch:
+`reproduce.sh` performs four independent checks and exits non-zero on any mismatch:
 
 1. `sha256sum -c hashes.sha256` over the four result files, two Sage JSON sidecars, the FASTA, both
    mzML files, both Sage configs and both binaries — 13 items, no writes. Eleven entries are
@@ -398,6 +578,8 @@ bash reproduce.sh /path/to/prose-sage-pxd028735   # defaults to ~/prose-sage-pxd
    ones printed in Section 7.
 3. Rebuilds this document from `EXPERIMENT_REPORT.template.md` plus the regenerated tables and diffs
    it against the file on disk.
+4. Re-runs `verify_entrapment.py`, which maps every ProSE peptide to the FASTA independently of the
+   serialized protein references and asserts the corrected entrapment-only counts (110/116).
 
 Figure 1 is not regenerated by reproduce.sh; `plot_psm_yield.py --verify --data-root <run root>`
 re-derives its six values from the same frozen outputs.
@@ -438,7 +620,7 @@ the audit machine); they are provenance, not repository content.
 
 | Location | Contents |
 |---|---|
-| this directory | this report, its template, `emit_tables.py`, `build_report.py`, `plot_psm_yield.py`, `reproduce.sh`, `hashes.sha256`, `tables.md` (the generated Tables 1–5 block), `figures/` (Figure 1 in PNG, PDF and SVG) |
+| this directory | this report, its template, `emit_tables.py`, `build_report.py`, `plot_psm_yield.py`, `verify_entrapment.py`, `reproduce.sh`, `hashes.sha256`, `tables.md` (the generated Tables 1–5 block), `figures/` (Figure 1 in PNG, PDF and SVG) |
 | `audit/REPORT.md` | the independent read-only audit, with per-claim evidence tags |
 | `audit/counts2.csv` | authoritative per-class counts, one row per metric |
 | `audit/counts.csv` | first audit pass, superseded classification, retained for provenance |

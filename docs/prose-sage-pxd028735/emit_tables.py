@@ -259,7 +259,10 @@ def main():
       "target is not a claim that the two operating points have identical statistical stringency "
       "(Section 4.1). ProSE removes decoy PSMs and their "
       "protein references at protein-FDR finalization, so decoy rows cannot be observed in its output; "
-      "Sage writes targets and decoys alike.\n")
+      "Sage writes targets and decoys alike. The two entrapment rows for ProSE are computed from "
+      "surviving protein references and are lower bounds: finalization removes references for PSMs "
+      "whose proteins fail protein FDR. Section 8.5 recomputes them from an independent peptide-to-"
+      "FASTA mapping (110 / 116 entrapment-only PSMs).\n")
     rows = [
         ["Engine log: PSM figure (as labelled by the engine)",
          num(P["A"]["total"]), num(P["B"]["total"]), num(S["A"]["log_psm"]), num(S["B"]["log_psm"])],
@@ -274,15 +277,15 @@ def main():
         ["Target+decoy shared",
          num(P["A"]["cls"].get("target_decoy_shared", 0)), num(P["B"]["cls"].get("target_decoy_shared", 0)),
          "—", "—"],
-        ["Target-shared entrapment",
+        ["Target-shared entrapment (surviving refs)",
          num(P["A"]["cls"].get("target_shared_entrapment", 0)),
          num(P["B"]["cls"].get("target_shared_entrapment", 0)),
          num(S["A"]["sq_cls"].get("target_shared_entrapment", 0)),
          num(S["B"]["sq_cls"].get("target_shared_entrapment", 0))],
-        ["Entrapment only",
+        ["Entrapment only (surviving refs; ProSE lower bound, §8.5)",
          num(P["A"]["cls"].get("entrapment_only", 0)), num(P["B"]["cls"].get("entrapment_only", 0)),
          num(S["A"]["sq_cls"].get("entrapment_only", 0)), num(S["B"]["sq_cls"].get("entrapment_only", 0))],
-        ["Target, no surviving protein reference",
+        ["Target, no surviving protein reference (see §8.5)",
          num(P["A"]["cls"].get("no_protein_reference", 0)),
          num(P["B"]["cls"].get("no_protein_reference", 0)),
          num(S["A"]["sq_cls"].get("no_protein_reference", 0)),
@@ -319,17 +322,17 @@ def main():
         ["Target+decoy shared",
          num(len(P["A"]["seq"].get("target_decoy_shared", ()))),
          num(len(P["B"]["seq"].get("target_decoy_shared", ()))), "—", "—"],
-        ["Target-shared entrapment",
+        ["Target-shared entrapment (surviving refs)",
          num(len(P["A"]["seq"].get("target_shared_entrapment", ()))),
          num(len(P["B"]["seq"].get("target_shared_entrapment", ()))),
          num(len(S["A"]["sq_seq"].get("target_shared_entrapment", ()))),
          num(len(S["B"]["sq_seq"].get("target_shared_entrapment", ())))],
-        ["Entrapment only",
+        ["Entrapment only (surviving refs; ProSE lower bound, §8.5)",
          num(len(P["A"]["seq"].get("entrapment_only", ()))),
          num(len(P["B"]["seq"].get("entrapment_only", ()))),
          num(len(S["A"]["sq_seq"].get("entrapment_only", ()))),
          num(len(S["B"]["sq_seq"].get("entrapment_only", ())))],
-        ["Target, no surviving protein reference",
+        ["Target, no surviving protein reference (see §8.5)",
          num(len(P["A"]["seq"].get("no_protein_reference", ()))),
          num(len(P["B"]["seq"].get("no_protein_reference", ()))),
          num(len(S["A"]["sq_seq"].get("no_protein_reference", ()))),
