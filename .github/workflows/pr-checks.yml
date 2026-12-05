@@ -61,7 +61,8 @@ jobs:
             benchmark/test_runner_timestamps.py \
             benchmark/report/test_generic_renderer.py \
             benchmark/report/test_v2_schema.py \
-            benchmark/test_dashboard_generate.py; do
+            benchmark/test_dashboard_generate.py \
+            benchmark/test_dashboard_preview.py; do
             echo "== python $f"
             python "$f"
           done
