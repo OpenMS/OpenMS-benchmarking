@@ -75,6 +75,7 @@ def _nav(active):
     latest_label = "[Latest view]" if active == "latest" else "Latest view (optional)"
     return (
         '<nav class="viewnav"><strong>Views:</strong> '
+        '<a href="dashboard.html">Benchmark dashboard</a> | '
         '<a href="index.html">Overview</a> | '
         f'<a href="pinned.html">{pinned_label}</a> | '
         f'<a href="latest.html">{latest_label}</a>'
@@ -157,25 +158,37 @@ _INDEX_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenMS Benchmarking &mdash; ProteoBench External-Context Comparison</title>
+<title>OpenMS Benchmarking</title>
 <style>
 body{{font-family:sans-serif;margin:2rem;max-width:60rem;line-height:1.5;}}
 .viewcard{{border:1px solid #ccc;border-radius:6px;padding:1rem 1.2rem;margin:1rem 0;}}
 .viewcard h2{{margin:0 0 0.4rem 0;font-size:1.15rem;}}
 .pinned{{border-left:6px solid #1a56db;}}
 .latest{{border-left:6px solid #b45309;}}
+.dashboard{{border-left:6px solid #047857;}}
+.dashboard h2{{font-size:1.3rem;}}
 code{{background:#f3f4f6;padding:0.1rem 0.3rem;border-radius:3px;}}
 .muted{{color:#555;}}
 </style>
 </head>
 <body>
-<h1>OpenMS Benchmarking &mdash; ProteoBench External-Context Comparison</h1>
-<p>Descriptive external context for our OpenMS/quantms results against the
-ProteoBench <code>{module_id}</code> submissions (PXD028735, QE HF-X HYE
-ion-LFQ DDA). Descriptive only &mdash; no ranking is implied.</p>
+<h1>OpenMS Benchmarking</h1>
+
+<div class="viewcard dashboard">
+<h2><a href="dashboard.html">Benchmark dashboard &mdash; start here</a></h2>
+<p>Every stored OpenMS benchmark run in one place: the latest run of each
+benchmark/dataset/runtime-source series, history charts (wall time, peak
+RSS, and identification yield wherever the results record it), and a
+filterable table of all runs. Identification yield is shown first whenever
+it is available; runtime and memory are supporting performance measurements,
+not a measure of benchmark quality.</p>
+</div>
+
+<p>This site also hosts the supporting views below. The external-context
+comparison is descriptive only &mdash; no ranking is implied.</p>
 
 <div class="viewcard pinned">
-<h2><a href="pinned.html">Reference view (pinned) &mdash; default</a></h2>
+<h2><a href="pinned.html">ProteoBench reference view (pinned) &mdash; default</a></h2>
 <p>The vendored, byte-verbatim snapshot of
 <code>{upstream_repo}</code> @ <code>{source_commit}</code>
 ({n_json} submission JSONs; per-file SHA256 hashes in
