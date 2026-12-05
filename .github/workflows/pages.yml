@@ -185,7 +185,7 @@ jobs:
           echo "assembled $smoke smoke run(s), $openswath openswath run(s), $(find "$OUT_DIR/tools" -name '*.json' | wc -l | tr -d ' ') tool reference(s)"
           echo "sources: main history=$history_total file(s), benchmark-results=$generated_total file(s), identical duplicate(s) collapsed=$duplicates_identical"
 
-      - name: Generate site (pinned reference view + optional latest view)
+      - name: Generate site (dashboard + pinned reference view + optional latest view)
         run: |
           ARGS=(--site-dir site)
           if [ -d upstream ]; then
@@ -198,6 +198,10 @@ jobs:
           # main's tool-reference JSONs. Same renderer the CI report uses.
           python benchmark/report/report_generate.py render \
             --results-dir site-results --out site/report.html
+          # Benchmark dashboard: the primary view over the same results tree
+          # (latest cards, history charts, filterable table).
+          python benchmark/dashboard_generate.py \
+            --results-dir site-results --out site/dashboard.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
