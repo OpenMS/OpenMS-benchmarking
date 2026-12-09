@@ -1,0 +1,270 @@
+name: Dashboard preview
+
+# PR-only preview of the benchmark dashboard, published as a GitHub Actions
+# artifact. Reviewers can inspect the dashboard generated from the pull
+# request's own code and the real stored results WITHOUT touching the
+# production Pages site.
+#
+# Why this exists: Pages (.github/workflows/pages.yml) runs only on manual
+# dispatch and pushes to main, so an open PR has no published dashboard to
+# look at. This workflow builds the same dashboard and hands it out as a
+# downloadable artifact instead of deploying anything.
+#
+# Safety properties (enforced by benchmark/test_dashboard_preview.py):
+#   * `pull_request` only -- never `pull_request_target`, so PR code never
+#     runs with a privileged token; no repository secret is referenced;
+#   * permissions are limited to `contents: read` (no pages:, no id-token,
+#     no write scope of any kind);
+#   * the `benchmark-results` data branch is checked out read-only into a
+#     separate path; nothing is committed, pushed or written back to it;
+#   * nothing is uploaded to Pages and no Pages artifact or deployment is
+#     produced, so a PR cannot change the live site;
+#   * both checkouts use persist-credentials: false, so the token is not left
+#     in the worktree for generated code to find.
+#
+# The assembly step below is copied VERBATIM from .github/workflows/pages.yml
+# ("Assemble combined results tree"), so the preview and the production site
+# read the same results: the union of main's historical runs and the data
+# branch's generated runs, byte-identical duplicates collapsed, conflicting
+# duplicates fatal. A drift test fails if either copy is edited alone.
+#
+# Path filters keep unrelated PRs from spending CI minutes: previews are built
+# only when the dashboard generator, its report renderer, the pinned results,
+# the landing-page generator or this workflow change.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "benchmark/dashboard_generate.py"
+      - "benchmark/report/**"
+      - "benchmark/results/**"
+      - "benchmark/pages_generate.py"
+      - "benchmark/dashboard_preview_readme.md"
+      - "benchmark/test_dashboard_preview.py"
+      - ".github/workflows/dashboard-preview.yml"
+
+# Read-only: this workflow never writes to the repository, to Pages or to the
+# data branch.
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Build dashboard preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      # The PR's own code (the merge commit of base + head), so the preview
+      # shows the generator exactly as this pull request would ship it.
+      - name: Checkout pull request code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Separate, read-only checkout of the generated results.
+      # continue-on-error turns a missing/renamed data branch into the explicit
+      # failure message below instead of an opaque checkout error (the same
+      # contract the Pages workflow uses).
+      - name: Checkout generated results (benchmark-results)
+        id: data
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          ref: benchmark-results
+          path: benchmark-data
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify benchmark-results checkout
+        if: steps.data.outcome != 'success'
+        run: |
+          echo "::error::could not check out branch 'benchmark-results'. The dashboard preview needs the generated benchmark results that live on that branch; if it was renamed or deleted, restore it (see README 'Results and reporting') before requesting a preview."
+          exit 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Verbatim copy of the Pages assembly step (see the header comment):
+      # same inputs, same union of main's historical runs and the data
+      # branch's runs, same duplicate handling. The drift test in
+      # benchmark/test_dashboard_preview.py fails if the copies diverge.
+      - name: Assemble combined results tree
+        env:
+          DATA_DIR: benchmark-data
+          HISTORY_DIR: benchmark/results
+          OUT_DIR: site-results
+        run: |
+          set -euo pipefail
+          DATA_DIR="${DATA_DIR:-benchmark-data}"
+          HISTORY_DIR="${HISTORY_DIR:-benchmark/results}"
+          OUT_DIR="${OUT_DIR:-site-results}"
+
+          for d in openms openswath_dia/openms; do
+            if [ ! -d "$DATA_DIR/$d" ]; then
+              echo "::error::$DATA_DIR/$d is missing: branch 'benchmark-results' must contain generated results at $d/"
+              exit 1
+            fi
+          done
+          if [ ! -d "$HISTORY_DIR/tools" ]; then
+            echo "::error::$HISTORY_DIR/tools is missing; the local tool-reference JSONs must stay on main"
+            exit 1
+          fi
+
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR/openms" "$OUT_DIR/openswath_dia/openms" "$OUT_DIR/tools"
+
+          history_total=0
+          generated_total=0
+          duplicates_identical=0
+          generated_smoke=0
+          generated_openswath=0
+
+          # place copies one result to its family-relative destination. A path
+          # already placed is accepted only when the bytes are identical (both
+          # sources can hold the same run); different contents fail the build,
+          # so one copy can never silently replace the other.
+          place() {
+            src="$1"
+            rel="$2"
+            dst="$OUT_DIR/$rel"
+            if [ -e "$dst" ]; then
+              if cmp -s "$src" "$dst"; then
+                duplicates_identical=$((duplicates_identical + 1))
+                echo "duplicate result with identical contents at $rel; keeping one copy"
+                return 0
+              fi
+              echo "::error::conflicting result at $rel: $src differs from the copy already assembled; refusing to publish a report that would silently pick one"
+              return 1
+            fi
+            mkdir -p "$(dirname "$dst")"
+            cp -p "$src" "$dst"
+            return 0
+          }
+
+          # copy_family copies every JSON of one source tree, keeping the family
+          # prefix so both sources land at the same relative layout.
+          copy_family() {
+            family="$1"
+            source_dir="$2"
+            [ -d "$source_dir" ] || return 0
+            while IFS= read -r -d '' file; do
+              place "$file" "$family/${file#"$source_dir"/}" || exit 1
+            done < <(find "$source_dir" -type f -name '*.json' -print0)
+          }
+
+          for family in openms openswath_dia/openms; do
+            history_dir="$HISTORY_DIR/$family"
+            generated_dir="$DATA_DIR/$family"
+            if [ -d "$history_dir" ]; then
+              history_count="$(find "$history_dir" -type f -name '*.json' | wc -l | tr -d ' ')"
+            else
+              history_count=0
+              echo "$history_dir holds no historical results on main; $family keeps the data branch's runs only"
+            fi
+            generated_count="$(find "$generated_dir" -type f -name '*.json' | wc -l | tr -d ' ')"
+            case "$family" in
+              openms) generated_smoke="$generated_count" ;;
+              openswath_dia/openms) generated_openswath="$generated_count" ;;
+            esac
+            echo "source counts for $family: main history=$history_count, benchmark-results=$generated_count"
+            history_total=$((history_total + history_count))
+            generated_total=$((generated_total + generated_count))
+            copy_family "$family" "$history_dir"
+            copy_family "$family" "$generated_dir"
+          done
+
+          cp -a "$HISTORY_DIR/tools/." "$OUT_DIR/tools/"
+
+          smoke="$(find "$OUT_DIR/openms" -maxdepth 1 -name 'smoke-*.json' | wc -l | tr -d ' ')"
+          openswath="$(find "$OUT_DIR/openswath_dia/openms" -maxdepth 1 -name 'openswath_dia-*.json' | wc -l | tr -d ' ')"
+          if [ "$generated_smoke" -eq 0 ] || [ "$generated_openswath" -eq 0 ]; then
+            echo "::error::branch 'benchmark-results' holds no usable history (smoke=$generated_smoke, openswath=$generated_openswath); refusing to publish an empty report"
+            exit 1
+          fi
+          echo "assembled $smoke smoke run(s), $openswath openswath run(s), $(find "$OUT_DIR/tools" -name '*.json' | wc -l | tr -d ' ') tool reference(s)"
+          echo "sources: main history=$history_total file(s), benchmark-results=$generated_total file(s), identical duplicate(s) collapsed=$duplicates_identical"
+
+      # Same generator and same results layout as production Pages; only the
+      # destination differs (an artifact directory instead of site/).
+      - name: Generate dashboard
+        run: |
+          set -euo pipefail
+          python benchmark/dashboard_generate.py \
+            --results-dir site-results \
+            --out dashboard-preview/dashboard.html
+
+      # Refuse to hand out a preview that is empty or obviously broken rather
+      # than let a reviewer download a blank page.
+      - name: Sanity-check the generated dashboard
+        run: |
+          set -euo pipefail
+          page=dashboard-preview/dashboard.html
+          if [ ! -s "$page" ]; then
+            echo "::error::$page was not generated or is empty"
+            exit 1
+          fi
+          bytes="$(wc -c < "$page" | tr -d ' ')"
+          if [ "$bytes" -lt 10000 ]; then
+            echo "::error::$page is only $bytes bytes; the dashboard looks empty, refusing to publish a preview"
+            exit 1
+          fi
+          for needle in "<!DOCTYPE html>" "Reading these numbers" "All runs"; do
+            if ! grep -qF -- "$needle" "$page"; then
+              echo "::error::$page is missing the expected marker: $needle"
+              exit 1
+            fi
+          done
+          echo "dashboard preview: $page ($bytes bytes)"
+
+      # The artifact is self-contained: the page plus the instructions needed
+      # to download and view it offline (file:// works, no server needed).
+      - name: Write preview instructions
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO_SLUG: ${{ github.repository }}
+          GENERATED_AT: ${{ github.event.pull_request.updated_at }}
+        run: |
+          set -euo pipefail
+          mkdir -p dashboard-preview
+          sed -e "s|@PR_NUMBER@|${PR_NUMBER}|g" \
+              -e "s|@REPO_SLUG@|${REPO_SLUG}|g" \
+              -e "s|@HEAD_SHA@|${HEAD_SHA}|g" \
+              -e "s|@BASE_SHA@|${BASE_SHA}|g" \
+              -e "s|@GENERATED_AT@|${GENERATED_AT}|g" \
+              -e "s|@RUN_URL@|${RUN_URL}|g" \
+              benchmark/dashboard_preview_readme.md > dashboard-preview/README.md
+          echo "wrote dashboard-preview/README.md"
+
+      - name: Add preview summary
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "### Dashboard preview"
+            echo
+            echo "Download the openms-dashboard-preview artifact from this run"
+            echo "(${RUN_URL}), extract it and open dashboard.html."
+            echo
+            echo "Built from this PR's code plus the benchmark-results data branch."
+            echo "Nothing was deployed: the production Pages site is unchanged."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload dashboard preview artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: openms-dashboard-preview
+          path: dashboard-preview
+          retention-days: 14
+          if-no-files-found: error
