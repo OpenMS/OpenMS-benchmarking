@@ -185,7 +185,7 @@ results branch beside the main worktree, run the same assembler as CI, then
 render that assembled directory:
 
 ```bash
-git fetch origin benchmark-results
+git fetch origin benchmark-results:refs/remotes/origin/benchmark-results
 git worktree add --detach ../openms-benchmarking-data origin/benchmark-results
 
 python3 benchmark/assemble_results.py \
@@ -201,7 +201,7 @@ The worktree command is needed only once. On later runs, fetch and update that
 worktree before assembling:
 
 ```bash
-git fetch origin benchmark-results
+git fetch origin benchmark-results:refs/remotes/origin/benchmark-results
 git -C ../openms-benchmarking-data switch --detach origin/benchmark-results
 ```
 

@@ -65,6 +65,7 @@ PY
 }
 
 # make_repo <with_data> <with_runs> <with_tools> <history> <duplicate>
+#   with_tools: yes = one tool JSON, empty = empty tools dir, no = missing dir
 #   history:   yes = main holds its historical runs, no = empty historical trees
 #   duplicate: none | identical | conflict -- a data-branch run that also exists
 #              in main's history at the same relative path
@@ -85,9 +86,11 @@ make_repo() {
       "$REPO/benchmark/results/openswath_dia/openms/openswath_dia-42155957466.json" \
       42155957466 openswath_dia
   fi
-  if [[ "$with_tools" == "yes" ]]; then
+  if [[ "$with_tools" == "yes" || "$with_tools" == "empty" ]]; then
     mkdir -p "$REPO/benchmark/results/tools"
-    fixture_result "$REPO/benchmark/results/tools/proteobench-Exp-1.json" Exp-1 proteobench
+    if [[ "$with_tools" == "yes" ]]; then
+      fixture_result "$REPO/benchmark/results/tools/proteobench-Exp-1.json" Exp-1 proteobench
+    fi
   fi
   if [[ "$with_data" == "yes" ]]; then
     mkdir -p "$REPO/benchmark-data/openms" "$REPO/benchmark-data/openswath_dia/openms"
@@ -240,6 +243,61 @@ make_repo yes no yes yes none
 run_step "empty generated history fails clearly" 1 "no usable history"
 make_repo yes yes no yes none
 run_step "missing tools/ on main fails clearly" 1 "tools is missing"
+make_repo yes yes empty yes none
+run_step "empty tools/ on main fails clearly" 1 "contains no tool-reference JSONs"
+
+# Read-only source directories must not make the assembled output impossible
+# to replace on the next run.
+make_repo yes yes yes yes none
+chmod 0555 "$REPO/benchmark/results/tools"
+run_step "read-only tool source assembles successfully" 0 "assembled 3 smoke run(s)"
+run_step "output copied from read-only tools remains replaceable" 0 \
+  "assembled 3 smoke run(s)"
+chmod 0755 "$REPO/benchmark/results/tools"
+
+echo
+echo "== output installation guarantees =="
+total=$((total + 1))
+if "$PYTHON" - "$ASSEMBLER" "$TMP/install-test" <<'PY'
+import importlib.util
+import os
+import sys
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("assemble_results", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+out = root / "site-results"
+staging = root / "staging"
+out.mkdir(parents=True)
+staging.mkdir()
+(out / "previous.txt").write_text("previous", encoding="utf-8")
+(staging / "new.txt").write_text("new", encoding="utf-8")
+real_replace = os.replace
+
+def replace(source, destination):
+    if Path(source) == staging and Path(destination) == out:
+        raise OSError("simulated install failure")
+    return real_replace(source, destination)
+
+try:
+    with mock.patch.object(module.os, "replace", side_effect=replace):
+        module._install_output(staging, out)
+except OSError as exc:
+    assert "simulated install failure" in str(exc)
+else:
+    raise AssertionError("simulated installation failure was not raised")
+
+assert (out / "previous.txt").read_text(encoding="utf-8") == "previous"
+assert not (out / "new.txt").exists()
+PY
+then
+  passed=$((passed + 1)); echo "OK:   failed installation restores the previous output"
+else
+  failed=$((failed + 1)); echo "FAIL: previous output restoration" >&2
+fi
 
 echo
 echo "== workflow-level guarantees =="
@@ -264,6 +322,9 @@ assert "--generated-dir benchmark-data" in run
 assert "--out-dir site-results" in run
 assert "benchmark/assemble_results.py" in readme
 assert "--results-dir site-results" in readme
+assert readme.count(
+    "git fetch origin benchmark-results:refs/remotes/origin/benchmark-results"
+) == 2
 assert "frozen" not in text, "comments must not claim main's result trees are frozen"
 code = [s for s in steps if s.get("name", "").startswith("Checkout code")]
 data = [s for s in steps if s.get("name", "").startswith("Checkout generated results")]

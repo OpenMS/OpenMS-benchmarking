@@ -5,6 +5,7 @@ import argparse
 import filecmp
 import os
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +23,38 @@ def _json_files(directory):
 
 def _overlaps(left, right):
     return left == right or left in right.parents or right in left.parents
+
+
+def _make_tree_writable(root):
+    """Allow a copied tree to be replaced even if its source was read only."""
+    for path in (root, *root.rglob("*")):
+        path.chmod(path.stat().st_mode | stat.S_IWUSR)
+
+
+def _install_output(staging, out_dir):
+    """Install staging, restoring the previous output if installation fails."""
+    backup = None
+    if out_dir.exists():
+        backup = Path(
+            tempfile.mkdtemp(prefix=f".{out_dir.name}.previous.", dir=out_dir.parent)
+        )
+        backup.rmdir()
+        os.replace(out_dir, backup)
+    try:
+        os.replace(staging, out_dir)
+    except OSError as install_error:
+        if backup is not None:
+            try:
+                os.replace(backup, out_dir)
+            except OSError as restore_error:
+                raise AssemblyError(
+                    f"could not install {out_dir} or restore its previous tree; "
+                    f"the previous tree remains at {backup}: {restore_error}"
+                ) from install_error
+        raise
+    if backup is not None:
+        _make_tree_writable(backup)
+        shutil.rmtree(backup)
 
 
 def assemble_results(history_dir, generated_dir, out_dir):
@@ -54,6 +87,9 @@ def assemble_results(history_dir, generated_dir, out_dir):
         raise AssemblyError(
             f"{tools_dir} is missing; the local tool-reference JSONs must stay on main"
         )
+    tool_files = _json_files(tools_dir)
+    if not tool_files:
+        raise AssemblyError(f"{tools_dir} contains no tool-reference JSONs")
 
     generated_counts = {
         family: len(generated_by_family[family]) for family in FAMILIES
@@ -117,15 +153,14 @@ def assemble_results(history_dir, generated_dir, out_dir):
                     shutil.copy2(source, destination)
 
         shutil.copytree(tools_dir, staging / "tools")
+        _make_tree_writable(staging / "tools")
         smoke = len(list((staging / "openms").glob("smoke-*.json")))
         openswath = len(
             list((staging / "openswath_dia" / "openms").glob("openswath_dia-*.json"))
         )
-        tools = len(_json_files(staging / "tools"))
+        tools = len(tool_files)
 
-        if out_dir.exists():
-            shutil.rmtree(out_dir)
-        os.replace(staging, out_dir)
+        _install_output(staging, out_dir)
         print(
             f"assembled {smoke} smoke run(s), {openswath} openswath run(s), "
             f"{tools} tool reference(s)"
@@ -137,6 +172,7 @@ def assemble_results(history_dir, generated_dir, out_dir):
         )
     finally:
         if staging.exists():
+            _make_tree_writable(staging)
             shutil.rmtree(staging)
 
 
