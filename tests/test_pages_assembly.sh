@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Executes the ACTUAL "Assemble combined results tree" step extracted from
-# .github/workflows/pages.yml, proving the report input contract:
+# Executes benchmark/assemble_results.py, the shared local and CI assembly
+# command, proving the report input contract:
 #   * both run families are the UNION of main's historical tree
 #     (benchmark/results/<family>) and the data branch's generated runs
 #   * a run held by only one source is still published (disjoint history)
@@ -17,6 +17,8 @@ IFS=$'\n\t'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BENCH_DIR="$(cd "$HERE/.." && pwd)"
 PAGES="$BENCH_DIR/.github/workflows/pages.yml"
+ASSEMBLER="$BENCH_DIR/benchmark/assemble_results.py"
+README="$BENCH_DIR/README.md"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -33,20 +35,11 @@ fi
   exit 2
 }
 
-STEP="$TMP/step.sh"
-WF_IN="$PAGES"; STEP_IN="$STEP"
+WF_IN="$PAGES"; README_IN="$README"
 if [[ "$("$PYTHON" -c 'import sys; print(sys.platform)')" == "win32" ]]; then
   WF_IN="$(cygpath -w "$PAGES")"
-  STEP_IN="$(cygpath -w "$STEP")"
+  README_IN="$(cygpath -w "$README")"
 fi
-"$PYTHON" - "$WF_IN" "$STEP_IN" <<'PY'
-import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
-steps = doc["jobs"]["build"]["steps"]
-step = next(s for s in steps if s.get("name", "").startswith("Assemble combined results tree"))
-with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as fh:
-    fh.write(step["run"])
-PY
 
 # fixture_result <path> <run_id> <benchmark>
 fixture_result() {
@@ -143,8 +136,9 @@ run_step() {
   local name="$1" expect_rc="$2" expect_message="$3" forbidden="${4:-}"
   total=$((total + 1))
   local rc=0
-  ( cd "$REPO" && DATA_DIR=benchmark-data HISTORY_DIR=benchmark/results \
-      OUT_DIR=site-results bash "$STEP" ) \
+  ( cd "$REPO" && "$PYTHON" "$ASSEMBLER" \
+      --generated-dir benchmark-data --history-dir benchmark/results \
+      --out-dir site-results ) \
     > "$TMP/out.log" 2> "$TMP/err.log" || rc=$?
   local ok=1 why=""
   if [[ "$rc" -ne "$expect_rc" ]]; then
@@ -228,10 +222,9 @@ check "identical duplicates do not double-count runs" \
 make_repo yes yes yes yes conflict
 run_step "conflicting duplicate at the same relative path fails loudly" 1 \
   "conflicting result at openms/smoke-42155957466.json"
-check "a conflicting duplicate never overwrites main's historical copy" \
-  "the conflicting data copy replaced main's historical result" \
-  cmp -s "$REPO/site-results/openms/smoke-42155957466.json" \
-         "$REPO/benchmark/results/openms/smoke-42155957466.json"
+check "a conflict publishes no partial result tree" \
+  "a partial site-results tree was left behind after the conflict" \
+  test ! -e "$REPO/site-results"
 
 # --- main has no historical runs: the data branch alone is still assembled --
 make_repo yes yes yes no none
@@ -251,12 +244,13 @@ run_step "missing tools/ on main fails clearly" 1 "tools is missing"
 echo
 echo "== workflow-level guarantees =="
 total=$((total + 1))
-if "$PYTHON" - "$WF_IN" <<'PY'
+if "$PYTHON" - "$WF_IN" "$README_IN" <<'PY'
 import sys, yaml
 
 doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 steps = doc["jobs"]["build"]["steps"]
 text = open(sys.argv[1], encoding="utf-8").read()
+readme = open(sys.argv[2], encoding="utf-8").read()
 
 assert "--results-dir site-results" in text
 assert "--results-dir benchmark/results" not in text
@@ -264,13 +258,12 @@ assemble = next(
     s for s in steps if s.get("name", "").startswith("Assemble combined results tree")
 )
 run = assemble["run"]
-# Both run sources must be assembled: main's history and the data branch.
-assert assemble.get("env", {}).get("HISTORY_DIR") == "benchmark/results"
-assert 'HISTORY_DIR="$HISTORY_DIR/$family"' in run or "$HISTORY_DIR/$family" in run
-assert "$DATA_DIR/$family" in run
-assert "$HISTORY_DIR/tools" in run
-assert "cmp -s" in run, "duplicate relative paths must be compared, not overwritten"
-assert "::error::conflicting result at" in run, "conflicting duplicates must fail"
+assert "benchmark/assemble_results.py" in run
+assert "--history-dir benchmark/results" in run
+assert "--generated-dir benchmark-data" in run
+assert "--out-dir site-results" in run
+assert "benchmark/assemble_results.py" in readme
+assert "--results-dir site-results" in readme
 assert "frozen" not in text, "comments must not claim main's result trees are frozen"
 code = [s for s in steps if s.get("name", "").startswith("Checkout code")]
 data = [s for s in steps if s.get("name", "").startswith("Checkout generated results")]
@@ -278,7 +271,7 @@ assert code and code[0]["with"]["ref"] == "main"
 assert data and data[0]["with"]["ref"] == "benchmark-results"
 PY
 then
-  passed=$((passed + 1)); echo "OK:   both run sources, duplicate guard, and checkout refs"
+  passed=$((passed + 1)); echo "OK:   local docs and CI use the shared assembler"
 else
   failed=$((failed + 1)); echo "FAIL: workflow-level guarantees" >&2
 fi
