@@ -261,16 +261,16 @@ def main(argv=None):
     with open(os.path.join(args.site_dir, ".nojekyll"), "w", encoding="utf-8") as fh:
         fh.write("")
 
+    pinned_summary = build_summary_from(pc._DEFAULT_EXTERNAL)
+    counts = pinned_summary["counts"]
     with open(os.path.join(args.site_dir, "index.html"), "w",
               encoding="utf-8", newline="\n") as fh:
-        fh.write(_landing_page(46))
+        fh.write(_landing_page(counts["total"]))
     print(f"wrote {args.site_dir}/index.html")
 
-    pinned_summary = build_summary_from(pc._DEFAULT_EXTERNAL)
     with open(os.path.join(args.site_dir, "pinned.html"), "w",
               encoding="utf-8", newline="\n") as fh:
         fh.write(render_pinned(pinned_summary))
-    counts = pinned_summary["counts"]
     print(f"wrote {args.site_dir}/pinned.html "
           f"({counts['total']} external submissions, "
           f"{len(pinned_summary['local_results'])} local rows)")
