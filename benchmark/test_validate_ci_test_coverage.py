@@ -94,6 +94,17 @@ def test_shell_fixture_parser():
     )
     assert "unexpected backslash continuation" in message, message
 
+    message = expect_fatal("set -euo pipefail\nbash -x")
+    assert "unexpected bash flag" in message, message
+
+    for unsupported_path in (
+        "tests/test_*.sh",
+        '"tests/test_one.sh"',
+        "'tests/test_one.sh'",
+    ):
+        message = expect_fatal(f"set -euo pipefail\nbash {unsupported_path}")
+        assert "unexpected shell path syntax" in message, message
+
     message = expect_fatal("set -euo pipefail\nbash tests/test_one.sh", shell="sh")
     assert "must declare shell: bash" in message, message
 
@@ -163,6 +174,20 @@ def test_exclusion_configuration_type():
         else:
             raise AssertionError("a non-mapping exclusion configuration must fail")
     assert "must be a mapping" in stderr.getvalue(), stderr.getvalue()
+    assert "Traceback" not in stderr.getvalue(), stderr.getvalue()
+
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        try:
+            guard._validate_exclusions(
+                {None: "invalid key", "tests/test_one.sh": "valid key"},
+                "EXCLUDED_SHELL_TESTS",
+            )
+        except SystemExit as exc:
+            assert exc.code == 2, exc.code
+        else:
+            raise AssertionError("a non-string exclusion path must fail")
+    assert "nonempty string test paths" in stderr.getvalue(), stderr.getvalue()
     assert "Traceback" not in stderr.getvalue(), stderr.getvalue()
     print("PASS: malformed exclusion configuration fails cleanly")
 

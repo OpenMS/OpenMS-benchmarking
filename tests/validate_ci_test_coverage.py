@@ -35,6 +35,7 @@ SHELL_WORKFLOW_STEP = "Run shell contract tests"
 PYTHON_SCOPE_DIR = "benchmark"
 SHELL_SCOPE_DIRS = ("benchmark", "tests")
 SHELL_OPERATOR_RE = re.compile(r"[|&;<>`$()]")
+SHELL_PATH_SYNTAX_RE = re.compile(r"[*?\[\]{}'\"]")
 
 # Deliberate exclusions: tracked test files intentionally omitted from the
 # lightweight PR CI. Each entry must have a nonempty reason. Exclusions are
@@ -194,6 +195,11 @@ def configured_shell_tests():
                 "expected one 'bash <test-path>' command per line"
             )
         test_path = match.group(1)
+        if test_path.startswith("-"):
+            fatal(
+                f"unexpected bash flag in step {SHELL_WORKFLOW_STEP!r}: "
+                f"{command!r}; expected one plain test path after 'bash'"
+            )
         if "\\" in test_path:
             fatal(
                 f"unexpected backslash continuation in step "
@@ -203,6 +209,11 @@ def configured_shell_tests():
         if SHELL_OPERATOR_RE.search(test_path):
             fatal(
                 f"unexpected shell operator in step {SHELL_WORKFLOW_STEP!r}: "
+                f"{command!r}; expected one plain test path after 'bash'"
+            )
+        if test_path.startswith("~") or SHELL_PATH_SYNTAX_RE.search(test_path):
+            fatal(
+                f"unexpected shell path syntax in step {SHELL_WORKFLOW_STEP!r}: "
                 f"{command!r}; expected one plain test path after 'bash'"
             )
         tests.append(_normalize_workflow_path(test_path))
@@ -233,6 +244,8 @@ def _validate_exclusions(exclusions, label):
     if not isinstance(exclusions, dict):
         fatal(f"{label} must be a mapping of test paths to exclusion reasons")
     for path, reason in exclusions.items():
+        if not isinstance(path, str) or not path.strip():
+            fatal(f"{label} keys must be nonempty string test paths")
         if not isinstance(reason, str) or not reason.strip():
             fatal(f"{label} entry {path!r} must have a nonempty reason")
 
