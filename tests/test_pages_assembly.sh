@@ -245,6 +245,13 @@ make_repo yes yes no yes none
 run_step "missing tools/ on main fails clearly" 1 "tools is missing"
 make_repo yes yes empty yes none
 run_step "empty tools/ on main fails clearly" 1 "contains no tool-reference JSONs"
+make_repo yes yes yes yes none
+printf 'previous output\n' > "$REPO/site-results"
+run_step "regular file at --out-dir is rejected" 1 \
+  "output directory must be a directory"
+check "regular file at --out-dir remains unchanged" \
+  "the existing output file was replaced or changed" \
+  grep -qxF 'previous output' "$REPO/site-results"
 
 # Read-only source directories must not make the assembled output impossible
 # to replace on the next run.
@@ -297,6 +304,38 @@ then
   passed=$((passed + 1)); echo "OK:   failed installation restores the previous output"
 else
   failed=$((failed + 1)); echo "FAIL: previous output restoration" >&2
+fi
+
+total=$((total + 1))
+if "$PYTHON" - "$ASSEMBLER" "$TMP/symlink-cleanup-test" <<'PY'
+import importlib.util
+import stat
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("assemble_results", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+out = root / "site-results"
+staging = root / "staging"
+external = root / "external.txt"
+out.mkdir(parents=True)
+staging.mkdir()
+external.write_text("external", encoding="utf-8")
+external.chmod(0o400)
+(out / "external-link").symlink_to(external)
+(staging / "new.txt").write_text("new", encoding="utf-8")
+
+module._install_output(staging, out)
+
+assert stat.S_IMODE(external.stat().st_mode) == 0o400
+assert (out / "new.txt").is_file()
+PY
+then
+  passed=$((passed + 1)); echo "OK:   output cleanup does not chmod symlink targets"
+else
+  failed=$((failed + 1)); echo "FAIL: output cleanup followed a symlink" >&2
 fi
 
 echo

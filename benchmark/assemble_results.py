@@ -28,6 +28,8 @@ def _overlaps(left, right):
 def _make_tree_writable(root):
     """Allow a copied tree to be replaced even if its source was read only."""
     for path in (root, *root.rglob("*")):
+        if path.is_symlink():
+            continue
         path.chmod(path.stat().st_mode | stat.S_IWUSR)
 
 
@@ -64,6 +66,8 @@ def assemble_results(history_dir, generated_dir, out_dir):
     requested_out = Path(out_dir)
     if requested_out.is_symlink():
         raise AssemblyError(f"output directory must not be a symlink: {requested_out}")
+    if requested_out.exists() and not requested_out.is_dir():
+        raise AssemblyError(f"output directory must be a directory: {requested_out}")
     out_dir = requested_out.resolve()
 
     for source in (history_dir, generated_dir):
