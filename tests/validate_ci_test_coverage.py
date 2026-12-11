@@ -194,6 +194,12 @@ def configured_shell_tests():
                 "expected one 'bash <test-path>' command per line"
             )
         test_path = match.group(1)
+        if "\\" in test_path:
+            fatal(
+                f"unexpected backslash continuation in step "
+                f"{SHELL_WORKFLOW_STEP!r}: {command!r}; expected one plain "
+                "test path after 'bash'"
+            )
         if SHELL_OPERATOR_RE.search(test_path):
             fatal(
                 f"unexpected shell operator in step {SHELL_WORKFLOW_STEP!r}: "

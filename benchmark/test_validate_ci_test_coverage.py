@@ -89,6 +89,11 @@ def test_shell_fixture_parser():
     message = expect_fatal("set -euo pipefail\nbash tests/test_one.sh|tee")
     assert "unexpected shell operator" in message, message
 
+    message = expect_fatal(
+        "set -euo pipefail\nbash tests/test_one.sh" + "\\"
+    )
+    assert "unexpected backslash continuation" in message, message
+
     message = expect_fatal("set -euo pipefail\nbash tests/test_one.sh", shell="sh")
     assert "must declare shell: bash" in message, message
 
@@ -99,6 +104,14 @@ def test_shell_fixture_parser():
     ):
         message = expect_fatal(unsupported)
         assert "unexpected command" in message, message
+
+    missing = parse_shell_fixture(
+        "set -euo pipefail\nbash tests/test_missing.sh"
+    )
+    mismatches = guard.coverage_mismatches(
+        [], missing, {}, guard._shell_path_in_scope
+    )
+    assert mismatches["stale"] == ["tests/test_missing.sh"], mismatches
     print("PASS: shell workflow parser allows comments and explicit bash entries")
 
 
