@@ -40,6 +40,7 @@ Usage:
 import argparse
 import csv
 import datetime
+import gzip
 import os
 import re
 import sys
@@ -59,6 +60,23 @@ COLORS = {
     "Sage (hyperscore)": "#e08214",
 }
 EDGE = "#2b2b2b"
+
+
+def open_input(path, mode="rt"):
+    """Read a frozen output, plain or gzipped (the reviewer bundle is gzipped)."""
+    if path.endswith(".gz"):
+        return gzip.open(path, mode)
+    return open(path, mode)
+
+
+def input_path(root, *parts):
+    """Return the first of path and path.gz that exists."""
+    base = os.path.join(root, *parts)
+    if os.path.exists(base):
+        return base
+    if os.path.exists(base + ".gz"):
+        return base + ".gz"
+    return base
 
 TITLE = "PSM yield at 1% nominal FDR, by scoring regime"
 
@@ -97,7 +115,7 @@ def sage_q_values(rows, key):
 
 def load_sage(path):
     rows = []
-    with open(path, newline="") as fh:
+    with open_input(path) as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
             r["label"] = int(r["label"])
             r["hyperscore"] = float(r["hyperscore"])
@@ -115,8 +133,8 @@ def verify(root):
     failures = 0
     print("verifying against frozen run: %s" % root)
     for cond in ("A", "B"):
-        tsv = os.path.join(root, "results", "sage_%s" % cond, "results.sage.tsv")
-        log = os.path.join(root, "logs", "prose_%s.stdout.log" % cond)
+        tsv = input_path(root, "results", "sage_%s" % cond, "results.sage.tsv")
+        log = input_path(root, "logs", "prose_%s.stdout.log" % cond)
         rows = load_sage(tsv)
 
         published = sum(1 for r in rows if r["label"] == 1 and r["spectrum_q"] <= 0.01)
@@ -128,7 +146,7 @@ def verify(root):
         sage_q_values(rows, "hyperscore")
         hyper = count_at(rows)
 
-        with open(log) as fh:
+        with open_input(log) as fh:
             m = re.search(r"Matched\s*:\s*(\d+) / (\d+) spectra", fh.read())
         prose = int(m.group(1)) if m else None
 
@@ -161,7 +179,7 @@ def strip_trailing_whitespace(path):
         fh.write("\n".join(line.rstrip() for line in lines) + "\n")
 
 
-def render(outdir, dpi):
+def render(outdir, dpi, formats=("png",)):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -242,7 +260,8 @@ def render(outdir, dpi):
                 "ModDate": datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)},
         "svg": {"Date": None},
     }
-    for ext, extra in (("png", {"dpi": dpi}), ("pdf", {}), ("svg", {})):
+    chosen = [("png", {"dpi": dpi}), ("pdf", {}), ("svg", {})]
+    for ext, extra in [(e, x) for e, x in chosen if e in formats]:
         path = os.path.join(outdir, "psm_yield_1pct.%s" % ext)
         fig.savefig(path, facecolor="white", metadata=meta[ext], **extra)
         if ext == "svg":
@@ -259,6 +278,9 @@ def main(argv=None):
     ap.add_argument("--outdir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                     "figures"))
     ap.add_argument("--dpi", type=int, default=600)
+    ap.add_argument("--formats", default="png",
+                    help="comma-separated output formats (png, pdf, svg); the report embeds the "
+                         "checked-in PNG, the other formats are generated on demand")
     ap.add_argument("--verify", action="store_true", help="re-derive the plotted values and exit")
     ap.add_argument("--caption", action="store_true", help="print the proposed caption and exit")
     args = ap.parse_args(argv)
@@ -269,7 +291,11 @@ def main(argv=None):
     if args.verify:
         return 1 if verify(args.data_root) else 0
 
-    for path in render(args.outdir, args.dpi):
+    formats = [f.strip().lower() for f in args.formats.split(",") if f.strip()]
+    unknown = [f for f in formats if f not in ("png", "pdf", "svg")]
+    if unknown:
+        ap.error("unknown format(s): %s (use png, pdf, svg)" % ", ".join(unknown))
+    for path in render(args.outdir, args.dpi, tuple(formats)):
         print("wrote %s (%d bytes)" % (path, os.path.getsize(path)))
     return 0
 

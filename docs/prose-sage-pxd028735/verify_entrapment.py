@@ -28,6 +28,7 @@ Exit status: 0 when both conditions were parsed and every reported count is
 internally consistent; 1 otherwise.
 """
 import collections
+import gzip
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -41,11 +42,28 @@ MIN_LEN, MAX_LEN, MAX_MC = 7, 50, 2
 EXPECTED = {"A": 110, "B": 116}
 
 
+def open_input(path, mode="rt"):
+    """Read a frozen output, plain or gzipped (the reviewer bundle is gzipped)."""
+    if path.endswith(".gz"):
+        return gzip.open(path, mode)
+    return open(path, mode)
+
+
+def input_path(root, *parts):
+    """Return the first of path and path.gz that exists."""
+    base = os.path.join(root, *parts)
+    if os.path.exists(base):
+        return base
+    if os.path.exists(base + ".gz"):
+        return base + ".gz"
+    return base
+
+
 def read_fasta(path):
     """Return {accession: sequence} for every entry."""
     proteins = {}
     acc, chunks = None, []
-    with open(path) as fh:
+    with open_input(path) as fh:
         for line in fh:
             line = line.rstrip("\r\n")
             if line.startswith(">"):
@@ -105,7 +123,7 @@ def strip_mods(sequence):
 
 def prose_rows(path):
     """Yield (bare_sequence, has_protein_refs) for every PSM in the idXML."""
-    root = ET.parse(path).getroot()
+    root = ET.parse(open_input(path, "rb")).getroot()
     for pid in root.iter("PeptideIdentification"):
         for hit in pid.findall("PeptideHit"):
             seq = strip_mods(hit.get("sequence") or "")
@@ -117,7 +135,7 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: verify_entrapment.py <run root>")
     root_dir = sys.argv[1]
-    fasta = os.path.join(root_dir, "data", "entrapment_hye_soce.fasta")
+    fasta = input_path(root_dir, "data", "entrapment_hye_soce.fasta")
     proteins = read_fasta(fasta)
     n_ent = sum(1 for a in proteins if a.startswith(ENTRAPMENT_PREFIX))
     print("FASTA: %d entries, %d entrapment-prefixed" % (len(proteins), n_ent))
@@ -126,8 +144,8 @@ def main():
 
     ok = True
     for cond in ("A", "B"):
-        path = os.path.join(root_dir, "results", "prose_%s" % cond,
-                            "ProSE_%s.idXML" % cond)
+        path = input_path(root_dir, "results", "prose_%s" % cond,
+                          "ProSE_%s.idXML" % cond)
         totals = collections.Counter()
         by_map = collections.Counter()
         noref_by_map = collections.Counter()

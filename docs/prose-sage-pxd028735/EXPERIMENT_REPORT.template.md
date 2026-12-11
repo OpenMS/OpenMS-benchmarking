@@ -13,9 +13,19 @@ replaces the ProSE entrapment counts, which were computed only from the referenc
 ProSE's protein-FDR finalization. Figure 1 is regrouped by scoring regime and Table 6 reports
 the core team's common-rescorer arms. Table 6 now labels each row's operating point, because the
 core team's LDA count exceeds the all-label count at `spectrum_q ≤ 0.01` and cannot be the same cut;
-8.5 bounds the remaining entrapment discrepancy at protein assignment rather than peptide mapping
-and corrects its own shared-class row; and 9.3 drops the methodologically asymmetric ProSE-versus-Sage
+8.5 rules out a peptide-mapping cause for the entrapment discrepancy, leaves protein assignment as
+an unconfirmed explanation, and corrects its own shared-class row; and 9.3 drops the methodologically asymmetric ProSE-versus-Sage
 entrapment contrast and restores the core team's spectrum-level figures, marked as supplied.
+
+**Revision (2026-12-11).** Reviewer follow-up. A checked-in bundle (`bundle/`, with a README and
+checksums) now carries the frozen outputs the verification scripts read, so another reviewer can
+rebuild every table and this document without the audit machine. Engine paths are configurable and
+their digests are pinned in `binaries.sha256`, so a different build is rejected rather than
+silently accepted. Section 8.5 now separates the 110/116 and 123/129 counts by the procedure that
+produced each, and treats protein assignment as one unconfirmed explanation. Section 9.2 separates
+the observed +0.7%/+0.4% yield difference from the single-injection limitation, and no longer
+uses the entrapment FDP range as an uncertainty statement about that difference. Only the PNG
+figure is checked in; `plot_psm_yield.py --formats` generates the other formats.
 
 Section 8.5 had reported 0 (A) / 0 (B) shared-class PSMs carrying a surviving entrapment
 `protein_ref`; that was incorrect. Reinspecting the frozen idXML gives 31 (A) / 25 (B), the Table 1
@@ -247,7 +257,10 @@ pipeline, not the search engine, and it is not compared with the ProSE bar.
 
 Supplied by the core team from the same two searches' `.pin` outputs, with one Percolator-style
 linear SVM (3-fold cross-validation by spectrum) applied to both engines. Entrapment-estimated FDP
-is 0.9–1.2% for every row according to that analysis.
+is 0.9–1.2% for every row according to that analysis; that range is each row's own estimated
+false-discovery level, not an uncertainty estimate for any difference between rows (Section 9.2).
+The `.pin` inputs and the rescorer outputs are not part of the frozen run; what those files must
+contain, and how to re-check the one row this run can derive, are in `bundle/README.md`.
 
 | Arm | A | B | Operating point |
 |---|---:|---:|---|
@@ -390,9 +403,19 @@ Two checks make the mapping auditable rather than asserted: every PSM is classif
 unreferenced entrapment PSMs that the reference-based count could not see.
 
 **The core team's 123/129 is not reproduced here.** The same investigation reports 123 (A) / 129 (B)
-with protein references retained. This independent mapping yields 110/116, a shortfall of exactly 13
-in both conditions. The evidence locates that difference at protein assignment, not at peptide
-mapping:
+with protein references retained, a shortfall of exactly 13 in both conditions against the
+110/116 above. The two numbers are **not interchangeable measurements of one quantity**:
+
+* **110/116** is this report's count. Every identified sequence is digested from the FASTA and
+  assigned to the proteins that contain it, without reading the serialized protein references. A
+  PSM counts when all of those proteins are entrapment entries.
+* **123/129** is the core team's count, built from retained protein assignments, that is, from the
+  protein references ProSE kept after its own protein-FDR step, on a procedure this report does
+  not have access to.
+
+Because the procedures differ, their difference does not by itself establish a biological or an
+algorithmic effect, and no such effect is claimed. The following tests only bound where it can
+and cannot come from:
 
 * Every identified sequence maps to at least one FASTA entry (0 unmapped in both conditions), so no
   entrapment peptide is missing for want of a digestion or residue rule.
@@ -410,12 +433,24 @@ mapping:
   protein-level assignment is a plausible route to 13 more per condition — a hypothesis, not a
   reconciliation.
 
-The remaining explanation is therefore protein assignment or a different retained protein set — for
-example what a `FDR:protein 0` rerun keeps — rather than a peptide residue-mapping rule. **110/116 is
-what the frozen outputs support and is what this report uses.** 123/129 is not claimed to be false:
-it cannot be adjudicated from the finalized output, which discarded ProSE's own peptide-to-protein
-assignment. Adjudication needs the core team's intermediate assignment or a rerun retaining protein
-inference and references (`FDR:protein 0`); either would replace 110/116 only with evidence.
+A peptide residue-mapping rule therefore cannot explain the shortfall: the mapping is exhaustive
+on the identified peptides, and a looser rule could only move PSMs out of the entrapment-only
+class. Protein assignment is a plausible explanation but it is **unconfirmed**, because the frozen
+output no longer contains the assignment that would decide it. Nothing here establishes that
+protein assignment is the cause.
+
+The exact evidence needed to settle it is the retained-reference assignment for the 33
+shared-class PSMs per condition: for each of those PSMs, the `protein_refs` ProSE held before
+protein-FDR finalization and the picked-protein set it survived, or the equivalent from a
+`FDR:protein 0` rerun. Those PSMs are the only candidates, because each one maps to entrapment and
+non-entrapment proteins and is excluded from 110/116 only while its non-entrapment reference
+survives; 31 (A) / 25 (B) of them still carry a surviving entrapment reference, and 13 per
+condition would have to lose their non-entrapment reference to reach 123/129. That assignment is
+not in the frozen outputs and is not bundled, so the 13-per-condition route remains a hypothesis.
+**110/116 is what the frozen outputs support and is what this report uses.** 123/129 is not
+claimed to be false: it cannot be adjudicated from the finalized output. Either the core team's
+intermediate assignment or a rerun retaining protein inference and references would replace
+110/116 only with evidence.
 
 ## 9. What the numbers do and do not show
 
@@ -446,10 +481,18 @@ extraction of the same raw hyperscore counts is 29,524/31,121, within 14/102 of 
 
 ### 9.2 The same rescorer on both engines: the engines are close
 
-Table 6 applies one Percolator-style linear SVM, with 3-fold cross-validation by spectrum, to both
-engines' `.pin` outputs. On that common basis ProSE is 56,103/57,482 and Sage is 55,716/57,240 — a
-difference of +0.7%/+0.4%, inside the range that the entrapment FDP (0.9–1.2%) and a single
-injection per condition cannot resolve. Adding RT features to Sage gives 57,532/58,593; the ProSE
+**Observed result.** Table 6 applies one Percolator-style linear SVM, with 3-fold cross-validation
+by spectrum, to both engines' `.pin` outputs. On that common basis ProSE is 56,103/57,482 and Sage
+is 55,716/57,240: ProSE is ahead by 387 (+0.7%) in A and 242 (+0.4%) in B. Those are small
+differences between two observed yields.
+
+**Experimental limitation.** The run has one injection per condition and no repeats (Section 10,
+item 5), so it gives no measure of run-to-run spread, and these two differences cannot be
+separated from that unmeasured variation. The entrapment FDP of 0.9–1.2% in Table 6 does not
+supply the missing measure: it is each row's own estimated false-discovery level, not the
+uncertainty of a difference between rows, and it is not a confidence interval for +0.7%/+0.4%.
+The defensible statement is the observed difference plus the absence of a repeat-based
+uncertainty, not a claim that the difference falls inside a known range. Adding RT features to Sage gives 57,532/58,593; the ProSE
 common-rescorer arm had no retention-time features, so that row has no ProSE counterpart and is not
 an engine-versus-engine comparison. Sage's built-in LDA gives 58,766/59,646. Those two arms differ
 from the common rescorer in their feature set and implementation, not in the search engine.
@@ -546,12 +589,17 @@ and how much of it ProSE reported.
    Sage's fragment m/z window was ignored, and its digest lacked the proline rule. Section 4.1
    quantifies both where the frozen evidence allows and marks what it cannot.
 8. **The common-rescorer values are core-team evidence, not this run's.** Table 6's `.pin` inputs
-   and rescorer outputs are not in the frozen run, so they cannot be regenerated here. The Sage raw
+   and rescorer outputs are not in the frozen run, so they cannot be regenerated here and are
+   documented as missing in `bundle/README.md`. The Sage raw
    row differs from this run's derived arm by 14/102, and the Sage built-in LDA row differs from the
    measured `spectrum_q` count by 3,936/3,890; both differences are unresolved.
 9. **The corrected ProSE entrapment count is 110/116; the core team's 123/129 is not reproduced
-   here and is not claimed to be false.** The 13-per-condition gap is unexplained by the mapping
-   rules tested in 8.5 and needs the core team's assignment or a retained-reference rerun to settle.
+   here and is not claimed to be false.** The two counts come from different procedures (8.5), and
+   the 13-per-condition gap is not explained by the mapping rules tested there. Settling it needs
+   the core team's retained-reference assignment or a rerun with protein inference retained.
+10. **The engine binaries are not redistributed.** `binaries.sha256` pins their digests, but a
+   reviewer without the same builds cannot pass the binary check; the bundle therefore skips it
+   by default.
 
 None of these invalidate the corrected comparison; each bounds what it can be used to claim.
 
@@ -559,27 +607,37 @@ None of these invalidate the corrected comparison; each bounds what it can be us
 
 Everything in this report is derived from the frozen outputs: the tables and this document by
 `emit_tables.py` and `build_report.py`, Figure 1 by `plot_psm_yield.py`. The outputs themselves
-remain unchanged. They stay in the run root used for the experiment, which is not part of this
-repository:
+remain unchanged. The full outputs stay in the run root used for the experiment, which is not part
+of this repository. A deterministic gzipped projection of the files these scripts read — 25 files,
+about 23 MiB — is checked in under `bundle/`, with `MANIFEST.json`, `SHA256SUMS`, `make_bundle.py`
+and a `README.md` that lists the contents, who needs them and how to consume them, so a reviewer
+can rebuild every table and this document without the audit machine:
 
 ```bash
-bash reproduce.sh /path/to/prose-sage-pxd028735   # defaults to ~/prose-sage-pxd028735
+bash reproduce.sh --bundle                       # verify the checked-in bundle
+bash reproduce.sh /path/to/prose-sage-pxd028735  # defaults to ~/prose-sage-pxd028735
 ```
 
-`reproduce.sh` performs four independent checks and exits non-zero on any mismatch:
+`reproduce.sh` runs the checks below in four steps and exits non-zero on any mismatch:
 
-1. `sha256sum -c hashes.sha256` over the four result files, two Sage JSON sidecars, the FASTA, both
-   mzML files, both Sage configs and both binaries — 13 items, no writes. Eleven entries are
-   relative to the run root; the last two are absolute paths to the pinned ProSE and Sage
-   binaries, which are not redistributed, so on another machine those two entries fail unless
-   the identical builds are present.
-2. Re-runs `emit_tables.py`, which recomputes every table and every class count from the raw idXML
+1. `sha256sum -c` over the frozen inputs, with no writes: 11 entries relative to the run root in
+   run-root mode (four result files, two Sage JSON sidecars, the FASTA, both mzML files, both Sage
+   configs), or `bundle/SHA256SUMS` in bundle mode.
+2. Checks the engine executables. It hashes the ProSE and Sage binaries you configure
+   (`--prose-bin`, `--sage-bin`, `$PROSE_BIN`, `$SAGE_BIN`, or the audit-machine defaults),
+   compares each digest with `binaries.sha256`, records the path and the reported version, and
+   fails with an actionable message when a path is missing, is not executable, or is a different
+   build. The binaries are not redistributed, so `--bundle` skips this check by default (use
+   `--skip-binaries` to skip it in run-root mode).
+3. Re-runs `emit_tables.py`, which recomputes every table and every class count from the raw idXML
    and TSV, asserts the 18 log-to-output identities, and diffs the regenerated tables against the
    ones printed in Section 7.
-3. Rebuilds this document from `EXPERIMENT_REPORT.template.md` plus the regenerated tables and diffs
-   it against the file on disk.
-4. Re-runs `verify_entrapment.py`, which maps every ProSE peptide to the FASTA independently of the
+4. Rebuilds this document from `EXPERIMENT_REPORT.template.md` plus the regenerated tables and diffs
+   it against the file on disk, then re-runs `verify_entrapment.py`, which maps every ProSE peptide to the FASTA independently of the
    serialized protein references and asserts the corrected entrapment-only counts (110/116).
+
+Table 6 stays outside this loop: its `.pin` inputs and rescorer outputs are not in the run or the
+bundle (Section 10, item 8), so those rows are checked against `bundle/README.md`, not rebuilt.
 
 Figure 1 is not regenerated by reproduce.sh; `plot_psm_yield.py --verify --data-root <run root>`
 re-derives its six values from the same frozen outputs.
@@ -616,11 +674,15 @@ f144a889c8e100d166447e3373a91723ce3a2777a62156d975c368ff6ca74424  results/sage_A
 ```
 
 Paths other than "this directory" are relative to the run root (`$HOME/prose-sage-pxd028735` on
-the audit machine); they are provenance, not repository content.
+the audit machine); they are provenance, not repository content. These hashes are of the original
+files. `bundle/` carries deterministic gzipped projections of the four result files and of the
+inputs the scripts read; `bundle/SHA256SUMS` pins the projections and `bundle/README.md` records
+the projection rules.
 
 | Location | Contents |
 |---|---|
-| this directory | this report, its template, `emit_tables.py`, `build_report.py`, `plot_psm_yield.py`, `verify_entrapment.py`, `reproduce.sh`, `hashes.sha256`, `tables.md` (the generated Tables 1–5 block), `figures/` (Figure 1 in PNG, PDF and SVG) |
+| this directory | this report, its template, `emit_tables.py`, `build_report.py`, `plot_psm_yield.py`, `verify_entrapment.py`, `reproduce.sh`, `hashes.sha256`, `binaries.sha256`, `tables.md` (the generated Tables 1–5 block), `figures/` (Figure 1 in PNG only; `plot_psm_yield.py --formats png,pdf,svg` writes the other formats) |
+| `bundle/` | reviewer bundle: gzipped, deterministic projection of the frozen inputs and outputs the scripts read, with `MANIFEST.json`, `SHA256SUMS`, `make_bundle.py` and `README.md`. The engine binaries are not redistributed; `binaries.sha256` holds their digests, and `bundle/README.md` documents the missing Table 6 inputs |
 | `audit/REPORT.md` | the independent read-only audit, with per-claim evidence tags |
 | `audit/counts2.csv` | authoritative per-class counts, one row per metric |
 | `audit/counts.csv` | first audit pass, superseded classification, retained for provenance |

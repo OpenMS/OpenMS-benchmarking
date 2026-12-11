@@ -1,1 +1,6 @@
 *.sha256 text eol=lf
+# The bundle is checksummed byte for byte by bundle/SHA256SUMS, so git must never
+# convert its line endings on checkout or commit (core.autocrlf on Windows would).
+bundle/** -text
+*.gz binary
+*.png binary

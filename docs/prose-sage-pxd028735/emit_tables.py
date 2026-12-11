@@ -8,6 +8,7 @@ Exit status is non-zero if any internal consistency check fails, so the report
 cannot silently drift from the raw data.  Checks are written to stderr.
 """
 import csv
+import gzip
 import os
 import re
 import sys
@@ -21,6 +22,23 @@ PAREN_MOD = re.compile(r"\([^)]*\)")   # OpenMS embedded modification
 BRACKET_MOD = re.compile(r"\[[^\]]*\]")  # Sage bracketed mass shift
 
 CHECKS = []
+
+
+def open_input(path, mode="rt"):
+    """Read a frozen output, plain or gzipped (the reviewer bundle is gzipped)."""
+    if path.endswith(".gz"):
+        return gzip.open(path, mode)
+    return open(path, mode)
+
+
+def input_path(root, *parts):
+    """Return the first of path and path.gz that exists."""
+    base = os.path.join(root, *parts)
+    if os.path.exists(base):
+        return base
+    if os.path.exists(base + ".gz"):
+        return base + ".gz"
+    return base
 
 
 def check(ok, label, detail=""):
@@ -58,8 +76,8 @@ def undecoy(a):
 
 
 def prose(root, cond):
-    path = os.path.join(root, "results", "prose_%s" % cond, "ProSE_%s.idXML" % cond)
-    el = ET.parse(path).getroot()
+    path = input_path(root, "results", "prose_%s" % cond, "ProSE_%s.idXML" % cond)
+    el = ET.parse(open_input(path, "rb")).getroot()
     id2acc = {}
     for pr in el.iter("ProteinIdentification"):
         for ph in pr.iter("ProteinHit"):
@@ -87,7 +105,7 @@ def prose(root, cond):
     union_bare = {x for st in bare.values() for x in st}
 
     accs_all = list(id2acc.values())
-    log = open(os.path.join(root, "logs", "prose_%s.stdout.log" % cond)).read()
+    log = open_input(input_path(root, "logs", "prose_%s.stdout.log" % cond)).read()
     m = re.search(r"Matched\s*:\s*(\d+) / (\d+) spectra", log)
     log_matched, spectra = int(m.group(1)), int(m.group(2))
     m = re.search(r"Peptides/prot:\s*(\d+) unique peptides \| (\d+) unique proteins", log)
@@ -119,14 +137,14 @@ def prose(root, cond):
 
 
 def sage(root, cond):
-    path = os.path.join(root, "results", "sage_%s" % cond, "results.sage.tsv")
+    path = input_path(root, "results", "sage_%s" % cond, "results.sage.tsv")
     sq_cls, sq_seq, sq_bare = {}, {}, {}
     pq_cls, pq_seq, pq_bare = {}, {}, {}
     all_label_at_q = 0
     dec_cls = {"decoy": 0, "decoy_entrapment": 0}
     prots, ent_prots, groups, ent_groups = set(), set(), set(), set()
 
-    with open(path, newline="") as fh:
+    with open_input(path) as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
             accs = [p for p in (r["proteins"] or "").split(";") if p]
             try:
@@ -177,7 +195,7 @@ def sage(root, cond):
     pq_union_bare = {x for st in pq_bare.values() for x in st}
     sq_union = {x for st in sq_seq.values() for x in st}
 
-    log = open(os.path.join(root, "logs", "sage_%s.stderr.log" % cond)).read()
+    log = open_input(input_path(root, "logs", "sage_%s.stderr.log" % cond)).read()
     def grab(pat):
         mm = re.search(pat, log)
         return int(mm.group(1)) if mm else None
@@ -213,7 +231,7 @@ def sage(root, cond):
 
 
 def times(root, prefix, cond):
-    txt = open(os.path.join(root, "logs", "%s_%s.time.txt" % (prefix, cond))).read()
+    txt = open_input(input_path(root, "logs", "%s_%s.time.txt" % (prefix, cond))).read()
     def grab(pat, cast=str):
         m = re.search(pat, txt)
         return cast(m.group(1)) if m else None
