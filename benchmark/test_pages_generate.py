@@ -40,5 +40,79 @@ class LandingPageCountTest(unittest.TestCase):
             self.assertIn("2 total", pinned)
 
 
+class LatestViewLinksTest(unittest.TestCase):
+    """Issue #41: never publish links to a latest.html that was not written."""
+
+    def _external(self, root, count=2):
+        external = root / "external"
+        external.mkdir(exist_ok=True)
+        snapshot = Path(pages_generate.pc._DEFAULT_EXTERNAL)
+        for source in sorted(snapshot.glob("*.json"))[:count]:
+            shutil.copy2(source, external / source.name)
+        return external
+
+    def _upstream_clone(self, root):
+        upstream = root / "upstream"
+        upstream.mkdir()
+        (upstream / ".git" / "refs" / "heads").mkdir(parents=True)
+        (upstream / ".git" / "HEAD").write_text(
+            "ref: refs/heads/main\n", encoding="utf-8"
+        )
+        (upstream / ".git" / "refs" / "heads" / "main").write_text(
+            "0" * 40 + "\n", encoding="utf-8"
+        )
+        external = self._external(root)
+        for source in sorted(external.glob("*.json")):
+            shutil.copy2(source, upstream / source.name)
+        return upstream
+
+    def test_no_latest_links_when_latest_view_not_generated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            external = self._external(root)
+            site = root / "site"
+            with mock.patch.object(
+                pages_generate.pc, "_DEFAULT_EXTERNAL", str(external)
+            ):
+                self.assertEqual(
+                    pages_generate.main(["--site-dir", str(site)]), 0
+                )
+
+            self.assertFalse((site / "latest.html").exists())
+            index = (site / "index.html").read_text(encoding="utf-8")
+            pinned = (site / "pinned.html").read_text(encoding="utf-8")
+            self.assertNotIn("latest.html", index)
+            self.assertNotIn("latest.html", pinned)
+            self.assertIn("pinned.html", index)
+            self.assertIn("pinned.html", pinned)
+
+    def test_latest_links_present_when_latest_view_generated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            external = self._external(root)
+            upstream = self._upstream_clone(root)
+            site = root / "site"
+            with mock.patch.object(
+                pages_generate.pc, "_DEFAULT_EXTERNAL", str(external)
+            ):
+                self.assertEqual(
+                    pages_generate.main(
+                        [
+                            "--site-dir",
+                            str(site),
+                            "--latest-from",
+                            str(upstream),
+                        ]
+                    ),
+                    0,
+                )
+
+            self.assertTrue((site / "latest.html").exists())
+            index = (site / "index.html").read_text(encoding="utf-8")
+            pinned = (site / "pinned.html").read_text(encoding="utf-8")
+            self.assertIn("latest.html", index)
+            self.assertIn("latest.html", pinned)
+
+
 if __name__ == "__main__":
     unittest.main()

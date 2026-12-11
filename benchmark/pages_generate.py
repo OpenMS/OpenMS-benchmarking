@@ -70,16 +70,22 @@ _VIEW_STYLE = (
 )
 
 
-def _nav(active):
+def _nav(active, include_latest=True):
+    """Render the view switcher.
+
+    The latest view is optional. When it was not generated, linking it here
+    would publish a link to a latest.html that does not exist. Set
+    include_latest to False in that case so only generated views are linked.
+    """
     pinned_label = "[Reference view (pinned)]" if active == "pinned" else "Reference view (pinned) &mdash; default"
     latest_label = "[Latest view]" if active == "latest" else "Latest view (optional)"
-    return (
-        '<nav class="viewnav"><strong>Views:</strong> '
+    links = (
         '<a href="index.html">Overview</a> | '
-        f'<a href="pinned.html">{pinned_label}</a> | '
-        f'<a href="latest.html">{latest_label}</a>'
-        "</nav>"
+        f'<a href="pinned.html">{pinned_label}</a>'
     )
+    if include_latest or active == "latest":
+        links += f' | <a href="latest.html">{latest_label}</a>'
+    return '<nav class="viewnav"><strong>Views:</strong> ' + links + "</nav>"
 
 
 def _inject(html, banner, title_suffix):
@@ -99,9 +105,9 @@ def _inject(html, banner, title_suffix):
     return html
 
 
-def render_pinned(summary):
+def render_pinned(summary, include_latest=True):
     banner = (
-        _nav("pinned")
+        _nav("pinned", include_latest=include_latest)
         + '<div class="banner pinned">'
         + '<strong>Reference view (pinned) &mdash; the default.</strong> '
         + f'External submissions: <code>{pc.UPSTREAM_REPO}</code> @ '
@@ -186,14 +192,7 @@ ProteoBench-scorer results, explicitly identified as local.
 Reproducible from the repository checkout alone.</p>
 </div>
 
-<div class="viewcard latest">
-<h2><a href="latest.html">Latest view (optional)</a></h2>
-<p>The same comparison generated against the upstream repository at its
-current HEAD at site-generation time. <em>Not the reference</em>: the
-pinned view above remains the citable default, and this page reflects
-whatever upstream contained most recently.</p>
-</div>
-
+{latest_card}
 <div class="viewcard pinned">
 <h2><a href="report.html">Benchmark report</a></h2>
 <p>The OpenMS benchmark report (smoke, OpenSwath DIA, ...) rendered from
@@ -215,12 +214,28 @@ historical ProteoBench submissions.</p>
 """
 
 
-def _landing_page(n_json):
+_LATEST_CARD = """<div class="viewcard latest">
+<h2><a href="latest.html">Latest view (optional)</a></h2>
+<p>The same comparison generated against the upstream repository at its
+current HEAD at site-generation time. <em>Not the reference</em>: the
+pinned view above remains the citable default, and this page reflects
+whatever upstream contained most recently.</p>
+</div>
+"""
+
+
+def _landing_page(n_json, include_latest=True):
+    """Render the landing page.
+
+    The latest card appears only when the latest view was generated, so the
+    site never advertises a latest.html that was not written.
+    """
     return _INDEX_TEMPLATE.format(
         module_id=pc.MODULE_ID,
         upstream_repo=pc.UPSTREAM_REPO,
         source_commit=pc.SOURCE_COMMIT,
         n_json=n_json,
+        latest_card=_LATEST_CARD if include_latest else "",
     )
 
 
@@ -255,6 +270,8 @@ def main(argv=None):
              "Omit to generate only the pinned reference view.",
     )
     args = parser.parse_args(argv)
+    # The latest view is optional: only link it when it will be generated.
+    include_latest = bool(args.latest_from)
 
     os.makedirs(args.site_dir, exist_ok=True)
     # Artifact-based Pages deployment: no Jekyll processing.
@@ -265,12 +282,12 @@ def main(argv=None):
     counts = pinned_summary["counts"]
     with open(os.path.join(args.site_dir, "index.html"), "w",
               encoding="utf-8", newline="\n") as fh:
-        fh.write(_landing_page(counts["total"]))
+        fh.write(_landing_page(counts["total"], include_latest=include_latest))
     print(f"wrote {args.site_dir}/index.html")
 
     with open(os.path.join(args.site_dir, "pinned.html"), "w",
               encoding="utf-8", newline="\n") as fh:
-        fh.write(render_pinned(pinned_summary))
+        fh.write(render_pinned(pinned_summary, include_latest=include_latest))
     print(f"wrote {args.site_dir}/pinned.html "
           f"({counts['total']} external submissions, "
           f"{len(pinned_summary['local_results'])} local rows)")
