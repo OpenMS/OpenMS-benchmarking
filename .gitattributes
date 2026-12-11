@@ -9,6 +9,7 @@
 # on Linux runners (DecoyDatabase rejects bare CR characters in sequences).
 *.fasta text eol=lf
 *.mzML text eol=lf
+*.featureXML text eol=lf
 
 # TraML libraries are vendored byte-for-byte from the OpenMS repository pin.
 # Keep them LF as well: with core.autocrlf=true a Windows checkout would
