@@ -180,6 +180,36 @@ kept once when the bytes are identical; differing bytes at the same relative
 path fail the build instead of letting one copy silently replace the other.
 Keeping only one source would drop runs that exist nowhere else.
 
+To reproduce the complete Pages dashboard locally, check out the generated
+results branch beside the main worktree, run the same assembler as CI, then
+render that assembled directory:
+
+```bash
+git fetch origin benchmark-results:refs/remotes/origin/benchmark-results
+git worktree add --detach ../openms-benchmarking-data origin/benchmark-results
+
+python3 benchmark/assemble_results.py \
+  --history-dir benchmark/results \
+  --generated-dir ../openms-benchmarking-data \
+  --out-dir site-results
+python3 benchmark/report/report_generate.py render \
+  --results-dir site-results \
+  --out dashboard.html
+```
+
+The worktree command is needed only once. On later runs, fetch and update that
+worktree before assembling:
+
+```bash
+git fetch origin benchmark-results:refs/remotes/origin/benchmark-results
+git -C ../openms-benchmarking-data switch --detach origin/benchmark-results
+```
+
+The assembler collapses byte-identical duplicate paths and fails clearly on
+conflicts, missing generated run families, empty generated history, or missing
+tool-reference results. It replaces `site-results/` only after a complete,
+successful assembly, so a failed run cannot publish a partial result tree.
+
 Recover a nightly run whose persistence failed with
 `benchmark/recover_nightly_results.py`: it is dry-run by default and never
 pushes. The data branch holds only result JSONs, so it has no copy of the
@@ -389,6 +419,7 @@ benchmark/
                                   #   proteobench); validated by validate_definitions.py
   run_smoke_benchmark.sh          # DDA smoke benchmark runner
   run_openswath_benchmark.sh      # DIA OpenSwath benchmark runner
+  assemble_results.py             # shared local/CI result-tree assembly
   validate_definitions.py         # checks definitions reference real files
   fixtures/                       # vendored benchmark inputs + reference outputs
                                   #   (sources and rationale: fixtures/PROVENANCE.md)
