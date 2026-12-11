@@ -1,0 +1,208 @@
+{
+  "description": "Reviewer bundle for docs/prose-sage-pxd028735/EXPERIMENT_REPORT.md. A deterministic projection of the frozen PXD028735 run root; every field and log line the verification scripts read is retained.",
+  "files": [
+    {
+      "bundle_path": "results/prose_A/ProSE_A.idXML.gz",
+      "bytes": 1047780,
+      "sha256": "f876ed2ae4227f8bb16f70cc8d4a6c0ad8d4cdd5fffab0071c6e2d65b8213f55",
+      "source_path_in_run_root": "results/prose_A/ProSE_A.idXML",
+      "source_sha256": "1ce35721a4dedc9878a76f0c753cc4ee5bf0ec0c6248d0948581ef348415c30b",
+      "transformation": "idXML reduced to ProteinHit(id, accession) and one PeptideHit per PeptideIdentification with sequence, score (q-value), protein_refs and the target_decoy UserParam; gzip -9, mtime=0"
+    },
+    {
+      "bundle_path": "results/sage_A/results.sage.tsv.gz",
+      "bytes": 5035295,
+      "sha256": "a32c54139fa45451ff629851e29b37c38161ab76493a842fe041c1b09431ae7b",
+      "source_path_in_run_root": "results/sage_A/results.sage.tsv",
+      "source_sha256": "bf72afde43d0f495539bfc1dcefe8cf1281f824639889b3e6bf9d5447c034c1a",
+      "transformation": "TSV reduced to the columns label, peptide, proteins, protein_groups, hyperscore, sage_discriminant_score, spectrum_q, peptide_q, protein_q, protein_group_q; gzip -9, mtime=0"
+    },
+    {
+      "bundle_path": "results/sage_A/results.json",
+      "bytes": 2364,
+      "sha256": "f144a889c8e100d166447e3373a91723ce3a2777a62156d975c368ff6ca74424",
+      "source_path_in_run_root": "results/sage_A/results.json",
+      "source_sha256": "f144a889c8e100d166447e3373a91723ce3a2777a62156d975c368ff6ca74424",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "results/prose_B/ProSE_B.idXML.gz",
+      "bytes": 1071953,
+      "sha256": "e6e00b383dd076b1c4d32fffd44c479d0899195765801e566b726f3f6a041f4d",
+      "source_path_in_run_root": "results/prose_B/ProSE_B.idXML",
+      "source_sha256": "19f64705513e3d4cf904346c4e1f46018267a08d0d654f3e387a397ef600cb7f",
+      "transformation": "idXML reduced to ProteinHit(id, accession) and one PeptideHit per PeptideIdentification with sequence, score (q-value), protein_refs and the target_decoy UserParam; gzip -9, mtime=0"
+    },
+    {
+      "bundle_path": "results/sage_B/results.sage.tsv.gz",
+      "bytes": 5074380,
+      "sha256": "b193ec323e2f1b27a64a64e8147b6bb260ffe99c32245b1a41c41a4bbae69696",
+      "source_path_in_run_root": "results/sage_B/results.sage.tsv",
+      "source_sha256": "1d9630969c788c9e2a093c20017f3280949357bf16434cb97a10ad1e9c3ae41f",
+      "transformation": "TSV reduced to the columns label, peptide, proteins, protein_groups, hyperscore, sage_discriminant_score, spectrum_q, peptide_q, protein_q, protein_group_q; gzip -9, mtime=0"
+    },
+    {
+      "bundle_path": "results/sage_B/results.json",
+      "bytes": 2364,
+      "sha256": "8b3f8bfde3b21b4df0249ed8f19e698d67159b8e2f6d91243f80036c021389fd",
+      "source_path_in_run_root": "results/sage_B/results.json",
+      "source_sha256": "8b3f8bfde3b21b4df0249ed8f19e698d67159b8e2f6d91243f80036c021389fd",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "data/entrapment_hye_soce.fasta.gz",
+      "bytes": 11808324,
+      "sha256": "b9a7b4f78cafe972194bc3a0eee8ae7796fed9c2e303ea06c36209269cbf6d0a",
+      "source_path_in_run_root": "data/entrapment_hye_soce.fasta",
+      "source_sha256": "6e9cd025740408d5d936fc72ccd54787f0511b702b7c20a25a3f7865b61371f4",
+      "transformation": "verbatim content; gzip -9, mtime=0"
+    },
+    {
+      "bundle_path": "logs/prose_A.stdout.log",
+      "bytes": 3940,
+      "sha256": "303d4231ab986e1c3bcf885ceb5144b99d83b9cacc5b44faaae2f35f7b03b86d",
+      "source_path_in_run_root": "logs/prose_A.stdout.log",
+      "source_sha256": "303d4231ab986e1c3bcf885ceb5144b99d83b9cacc5b44faaae2f35f7b03b86d",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_A.stderr.log",
+      "bytes": 1533,
+      "sha256": "2942e88fa34c2c3aaa2e158b7566e1fe6ae945746decb389e0a7bb7d8cc9b8b1",
+      "source_path_in_run_root": "logs/prose_A.stderr.log",
+      "source_sha256": "2942e88fa34c2c3aaa2e158b7566e1fe6ae945746decb389e0a7bb7d8cc9b8b1",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_A.time.txt",
+      "bytes": 2074,
+      "sha256": "e2c772206fa8238e21adf4c9dabcbdff8fd0c3bfb9d546d569baf3dcd4f5fb84",
+      "source_path_in_run_root": "logs/prose_A.time.txt",
+      "source_sha256": "e2c772206fa8238e21adf4c9dabcbdff8fd0c3bfb9d546d569baf3dcd4f5fb84",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_A.command.txt",
+      "bytes": 1333,
+      "sha256": "47b6d562703a836c8739d9fcc79e915b8daa0e11fe78c916774f990e31f82d2f",
+      "source_path_in_run_root": "logs/prose_A.command.txt",
+      "source_sha256": "47b6d562703a836c8739d9fcc79e915b8daa0e11fe78c916774f990e31f82d2f",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_A.exit.txt",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "source_path_in_run_root": "logs/prose_A.exit.txt",
+      "source_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_B.stdout.log",
+      "bytes": 3941,
+      "sha256": "817791e24bbc3799d1a7a33fc79ee2834ac7ae4b9e3ddfdeda337af30b6414e4",
+      "source_path_in_run_root": "logs/prose_B.stdout.log",
+      "source_sha256": "817791e24bbc3799d1a7a33fc79ee2834ac7ae4b9e3ddfdeda337af30b6414e4",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_B.stderr.log",
+      "bytes": 1533,
+      "sha256": "2942e88fa34c2c3aaa2e158b7566e1fe6ae945746decb389e0a7bb7d8cc9b8b1",
+      "source_path_in_run_root": "logs/prose_B.stderr.log",
+      "source_sha256": "2942e88fa34c2c3aaa2e158b7566e1fe6ae945746decb389e0a7bb7d8cc9b8b1",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_B.time.txt",
+      "bytes": 2075,
+      "sha256": "0fa8360250d8b823b23468e70e1dbbc4a4cf7dbe57e086b584e560ccce543ebe",
+      "source_path_in_run_root": "logs/prose_B.time.txt",
+      "source_sha256": "0fa8360250d8b823b23468e70e1dbbc4a4cf7dbe57e086b584e560ccce543ebe",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_B.command.txt",
+      "bytes": 1333,
+      "sha256": "cbe2954c1d84e76723792033f98416185773d9c713f5cc792a8277227d6f9a4b",
+      "source_path_in_run_root": "logs/prose_B.command.txt",
+      "source_sha256": "cbe2954c1d84e76723792033f98416185773d9c713f5cc792a8277227d6f9a4b",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/prose_B.exit.txt",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "source_path_in_run_root": "logs/prose_B.exit.txt",
+      "source_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_A.stderr.log",
+      "bytes": 2283,
+      "sha256": "e4d174f9242c4814e32d86740aa8d551d05ecbf731c2084e7eea8558836f7ede",
+      "source_path_in_run_root": "logs/sage_A.stderr.log",
+      "source_sha256": "e4d174f9242c4814e32d86740aa8d551d05ecbf731c2084e7eea8558836f7ede",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_A.time.txt",
+      "bytes": 932,
+      "sha256": "a113d501915b15dbc7d3c2dee4fba440c717f8924dba0c6ec8a5d662512b78c4",
+      "source_path_in_run_root": "logs/sage_A.time.txt",
+      "source_sha256": "a113d501915b15dbc7d3c2dee4fba440c717f8924dba0c6ec8a5d662512b78c4",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_A.command.txt",
+      "bytes": 190,
+      "sha256": "875b0dbaccfa15fe709be7bc952469c1f21664b4e18bbef94ad479451d43076b",
+      "source_path_in_run_root": "logs/sage_A.command.txt",
+      "source_sha256": "875b0dbaccfa15fe709be7bc952469c1f21664b4e18bbef94ad479451d43076b",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_A.exit.txt",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "source_path_in_run_root": "logs/sage_A.exit.txt",
+      "source_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_B.stderr.log",
+      "bytes": 2279,
+      "sha256": "010181766c75b45980969f9c3049552802c9d4274ae23603b142dfec4dd595df",
+      "source_path_in_run_root": "logs/sage_B.stderr.log",
+      "source_sha256": "010181766c75b45980969f9c3049552802c9d4274ae23603b142dfec4dd595df",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_B.time.txt",
+      "bytes": 932,
+      "sha256": "c4ac22028d3c13909eee40e01e33d57c7cdf964eeabdf5a7365e67de115bed97",
+      "source_path_in_run_root": "logs/sage_B.time.txt",
+      "source_sha256": "c4ac22028d3c13909eee40e01e33d57c7cdf964eeabdf5a7365e67de115bed97",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_B.command.txt",
+      "bytes": 190,
+      "sha256": "6346f7e34497f5b00ca2dd50ecbf085cd8f32946700176bccebe3138bb8e6107",
+      "source_path_in_run_root": "logs/sage_B.command.txt",
+      "source_sha256": "6346f7e34497f5b00ca2dd50ecbf085cd8f32946700176bccebe3138bb8e6107",
+      "transformation": "verbatim"
+    },
+    {
+      "bundle_path": "logs/sage_B.exit.txt",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "source_path_in_run_root": "logs/sage_B.exit.txt",
+      "source_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "transformation": "verbatim"
+    }
+  ],
+  "generated_by": "make_bundle.py",
+  "source_hashes": "hashes.sha256",
+  "source_run_root": "/home/nej1gotnochill/prose-sage-pxd028735"
+}

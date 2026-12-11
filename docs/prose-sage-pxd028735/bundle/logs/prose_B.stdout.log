@@ -1,0 +1,82 @@
+Generating peptides...
+Sorting peptides...
+done.
+Generating fragments...
+Sorting fragments...
+Creating DB with bucket_size 4096
+Fragment index built!
+[ProSE] [1/1] Searching /home/nej1gotnochill/prose-sage-pxd028735/data/LFQ_Orbitrap_DDA_Condition_B_Sample_Alpha_01.mzML
+[ProSE] open_search=false (precursor tolerance [-10, +10] ppm)
+Merge took: 0.02 s (wall), 0.03 s (CPU), 0.00 s (system), 0.03 s (user)
+Memory usage (Aho-Corasick): 130 MB (working set delta), 0 MB (peak working set delta)
+
+Peptide identification engine: PROSE
+Enzyme: Trypsin
+Building trie ... done (0s)
+Compressing trie to BFS format ...
+ACTrie::compressTrie(): created BFS trie with 725148 nodes (path compression skipped 22917 suffix nodes)
+ done (0s)
+Mapping 98978 peptides to 82418 proteins.
+Searching with up to 3 ambiguous amino acid(s) and 0 mismatch(es)!
+
+Aho-Corasick done:
+  found 120119 hits for 98978 of 98978 peptides.
+Peptide hits passing enzyme filter: 120119
+     ... rejected by enzyme filter: 2286
+-----------------------------------
+Peptide statistics
+
+  unmatched                : 0 (0 %)
+  target/decoy:
+    match to target DB only: 81198 (82 %)
+    match to decoy DB only : 17718 (17 %)
+    match to both          : 62 (0 %)
+
+  mapping to proteins:
+    no match (to 0 protein)         : 0
+    unique match (to 1 protein)     : 90678
+    non-unique match (to >1 protein): 8300
+-----------------------------------
+Protein statistics
+
+  total proteins searched: 82418
+  matched proteins       : 29718 (29718 new)
+  matched target proteins: 17091 (57 %)
+  matched decoy proteins : 12627 (42 %)
+  orphaned proteins      : 0 (all removed)
+-----------------------------------
+[ProSE] Closed search mode - per-file modification analysis skipped
+Found score type q-value to be of type 5
+Building graph on 98978 spectra and 7215 proteins.
+Progress of 'Building graph...':
+-- done [took 0.24 s (CPU), 0.22 s (Wall)] -- 
+Progress of 'Annotating indistinguishable proteins...':
+-- done [took 0.21 s (CPU), 0.09 s (Wall)] -- 
+<Found score type q-value to be of type 5> occurred 2 times
+Found 5936 connected components.
+[ProSE] Protein inference + picked-protein FDR: 5755 proteins at 1% FDR.
+
+[ProSE] ===================== Search Report =====================
+[ProSE] Input        : LFQ_Orbitrap_DDA_Condition_B_Sample_Alpha_01.mzML  (111088 MS2 spectra)
+[ProSE] Config       : Trypsin, 2 MC | prec [-10, +10] ppm | frag 0.02 Da | z 2-4
+[ProSE]                fixed: Carbamidomethyl (C) | variable: Oxidation (M), Acetyl (Protein N-term)
+[ProSE]                ions: b,y | calibration: off | mode: closed
+[ProSE] Database     : /home/nej1gotnochill/prose-sage-pxd028735/data/entrapment_hye_soce.fasta  (41209 target + 41209 decoy proteins, decoys: generated)
+[ProSE] Fragment idx : 12998321 peptides / 324119862 fragments  (build 38.8 s)
+[ProSE] --------------------------- Results ---------------------------
+[ProSE] Matched      : 47252 / 111088 spectra   (ID rate 42.5%)
+[ProSE] Peptides/prot: 32465 unique peptides | 5755 unique proteins
+[ProSE] Target/decoy : 47252 target / 0 decoy PSMs  | PSM FDR <= 1.0%, achieved 1.00%
+[ProSE] Charges      : 2:29146 3:15620 4:2233 5:253
+[ProSE] Missed clv   : 0:45073 1:2049 2:130
+[ProSE] HyperScore   : min 0.0  median 8.0  max 84.3
+[ProSE] --------------------- Tolerance estimate ---------------------
+[ProSE] Precursor    : median 1.82 ppm, MAD 1.26  -> recommend 6 ppm
+[ProSE] Fragment     : median 2.63 ppm, MAD 0.84  -> recommend 6 ppm
+[ProSE] ------------------------- Timing -----------------------------
+[ProSE] search 104.3s | fdr 0.9s | index(shared) 38.8s
+[ProSE] ------------------------- Outputs ----------------------------
+[ProSE]   idXML           -> /home/nej1gotnochill/prose-sage-pxd028735/results/prose_B/ProSE_B.idXML
+[ProSE] ==============================================================
+
+ProSE took 02:55 m (wall), 09:39 m (CPU), 21.46 s (system), 09:17 m (user); Peak Memory Usage: 5503 MB.
