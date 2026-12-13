@@ -1324,8 +1324,13 @@ def normalize_prose_peptdeep(args):
                     })
 
     arms = raw.get("arms", {})
+    raw_verdict = raw.get("verdict")
+    if raw_verdict not in ("pass", "fail"):
+        # Missing or unexpected verdict: stages.tsv alone cannot establish a
+        # correctness pass, so keep the uncertainty instead of inventing one.
+        raw_verdict = "unknown" if stages else "fail"
     metrics = {
-        "verdict": raw.get("verdict", "fail" if not stages else "unknown"),
+        "verdict": raw_verdict,
     }
     for arm in ("baseline", "peptdeep"):
         counts = arms.get(arm)
@@ -1338,13 +1343,19 @@ def normalize_prose_peptdeep(args):
         metrics[f"peak_rss_mb_{arm}"] = counts.get("peak_rss_mb")
     metrics = {k: v for k, v in metrics.items() if v is not None}
 
-    # Empty/missing stages are never a pass — a benchmark with no stages did
-    # not run successfully (same rule as normalize_openswath).
-    if not stages:
+    # Only a raw "pass" plus passing required stages is a pass. The runner's
+    # verdict also covers correctness that the stages cannot show (unusable
+    # idXML, missing PeptDeep features), so an explicit raw fail is kept, and
+    # a missing/unknown verdict is never promoted to pass by stages alone.
+    # A failed required stage always forces fail, and empty/missing stages are
+    # never a pass (same rule as normalize_openswath).
+    required_ok = all(s.get("status") == "pass" for s in stages if s.get("required"))
+    if not stages or not required_ok:
         verdict = "fail"
     else:
-        required_ok = all(s.get("status") == "pass" for s in stages if s.get("required"))
-        verdict = "pass" if required_ok else "fail"
+        # pass stays pass; fail and unknown are kept as reported.
+        verdict = raw_verdict
+    metrics["verdict"] = verdict
 
     out = {
         "schema": SCHEMA_V2,
