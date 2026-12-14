@@ -16,6 +16,8 @@
 # otherwise turn them into CRLF, and the documented SHA-256 / cmp provenance
 # checks would fail even though the committed blobs are LF.
 *.TraML text eol=lf
+benchmark/fixtures/OpenSwathWorkflow_1_input.trafoXML text eol=lf
+benchmark/fixtures/swath_windows.txt text eol=lf
 
 # The report generator and result JSONs are read/run on Linux too.
 *.py text eol=lf
