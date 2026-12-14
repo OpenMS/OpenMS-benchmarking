@@ -26,7 +26,19 @@ def _overlaps(left, right):
 
 
 def _is_link_or_junction(path):
-    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    if callable(is_junction):
+        return is_junction()
+    if os.name == "nt":
+        try:
+            attributes = getattr(path.lstat(), "st_file_attributes", 0)
+        except OSError:
+            return True
+        reparse_point = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        return bool(attributes & reparse_point)
+    return False
 
 
 def _make_tree_writable(root):
@@ -45,8 +57,10 @@ def _make_tree_writable(root):
         ]
         for name in filenames:
             path = directory / name
-            if not _is_link_or_junction(path):
-                path.chmod(path.stat().st_mode | stat.S_IWUSR)
+            if os.name == "nt" and not _is_link_or_junction(path):
+                path_stat = path.stat()
+                if path_stat.st_nlink == 1:
+                    path.chmod(path_stat.st_mode | stat.S_IWUSR)
 
 
 def _install_output(staging, out_dir):

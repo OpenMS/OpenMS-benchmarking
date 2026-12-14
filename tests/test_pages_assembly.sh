@@ -324,6 +324,7 @@ out.mkdir(parents=True)
 staging.mkdir()
 external.write_text("external", encoding="utf-8")
 external.chmod(0o400)
+external_mode = stat.S_IMODE(external.stat().st_mode)
 try:
     (out / "external-link").symlink_to(external)
 except (NotImplementedError, OSError) as exc:
@@ -335,7 +336,7 @@ except (NotImplementedError, OSError) as exc:
 
 module._install_output(staging, out)
 
-assert stat.S_IMODE(external.stat().st_mode) == 0o400
+assert stat.S_IMODE(external.stat().st_mode) == external_mode
 assert (out / "new.txt").is_file()
 PY
 then
@@ -346,7 +347,9 @@ fi
 
 total=$((total + 1))
 if "$PYTHON" - "$ASSEMBLER" "$TMP/junction-cleanup-test" <<'PY'
+import contextlib
 import importlib.util
+import subprocess
 import stat
 import sys
 from pathlib import Path
@@ -358,22 +361,81 @@ spec.loader.exec_module(module)
 root = Path(sys.argv[2])
 tree = root / "previous-output"
 junction = tree / "junction"
-protected = junction / "external.txt"
-junction.mkdir(parents=True)
+tree.mkdir(parents=True)
+
+if sys.platform == "win32":
+    external = root / "external"
+    external.mkdir()
+    protected = external / "external.txt"
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(junction), str(external)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    junction_check = (
+        mock.patch.object(Path, "is_junction", None)
+        if hasattr(Path, "is_junction")
+        else contextlib.nullcontext()
+    )
+else:
+    junction.mkdir()
+    protected = junction / "external.txt"
+    junction_check = mock.patch.object(
+        Path, "is_junction", lambda path: path == junction, create=True
+    )
+
 protected.write_text("external", encoding="utf-8")
 protected.chmod(0o400)
+protected_mode = stat.S_IMODE(protected.stat().st_mode)
 
-with mock.patch.object(
-    Path, "is_junction", lambda path: path == junction, create=True
-):
+with junction_check:
+    assert module._is_link_or_junction(junction)
     module._make_tree_writable(tree)
 
-assert stat.S_IMODE(protected.stat().st_mode) == 0o400
+assert stat.S_IMODE(protected.stat().st_mode) == protected_mode
 PY
 then
   passed=$((passed + 1)); echo "OK:   output cleanup does not enter junction targets"
 else
   failed=$((failed + 1)); echo "FAIL: output cleanup entered a junction" >&2
+fi
+
+total=$((total + 1))
+if "$PYTHON" - "$ASSEMBLER" "$TMP/hardlink-cleanup-test" <<'PY'
+import importlib.util
+import os
+import stat
+import sys
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("assemble_results", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+tree = root / "previous-output"
+external = root / "external.txt"
+tree.mkdir(parents=True)
+external.write_text("external", encoding="utf-8")
+external.chmod(0o400)
+external_mode = stat.S_IMODE(external.stat().st_mode)
+os.link(external, tree / "hardlink.txt")
+
+module._make_tree_writable(tree)
+assert stat.S_IMODE(external.stat().st_mode) == external_mode
+
+windows_os = mock.Mock(wraps=os)
+windows_os.name = "nt"
+with mock.patch.object(module, "os", windows_os):
+    module._make_tree_writable(tree)
+
+assert stat.S_IMODE(external.stat().st_mode) == external_mode
+PY
+then
+  passed=$((passed + 1)); echo "OK:   output cleanup does not chmod hardlink targets"
+else
+  failed=$((failed + 1)); echo "FAIL: output cleanup changed a hardlink target" >&2
 fi
 
 echo
