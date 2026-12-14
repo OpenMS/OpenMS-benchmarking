@@ -324,7 +324,13 @@ out.mkdir(parents=True)
 staging.mkdir()
 external.write_text("external", encoding="utf-8")
 external.chmod(0o400)
-(out / "external-link").symlink_to(external)
+try:
+    (out / "external-link").symlink_to(external)
+except (NotImplementedError, OSError) as exc:
+    if sys.platform != "win32":
+        raise
+    print(f"SKIP: Windows cannot create the test symlink: {exc}")
+    raise SystemExit(0)
 (staging / "new.txt").write_text("new", encoding="utf-8")
 
 module._install_output(staging, out)
@@ -336,6 +342,38 @@ then
   passed=$((passed + 1)); echo "OK:   output cleanup does not chmod symlink targets"
 else
   failed=$((failed + 1)); echo "FAIL: output cleanup followed a symlink" >&2
+fi
+
+total=$((total + 1))
+if "$PYTHON" - "$ASSEMBLER" "$TMP/junction-cleanup-test" <<'PY'
+import importlib.util
+import stat
+import sys
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("assemble_results", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+tree = root / "previous-output"
+junction = tree / "junction"
+protected = junction / "external.txt"
+junction.mkdir(parents=True)
+protected.write_text("external", encoding="utf-8")
+protected.chmod(0o400)
+
+with mock.patch.object(
+    Path, "is_junction", lambda path: path == junction, create=True
+):
+    module._make_tree_writable(tree)
+
+assert stat.S_IMODE(protected.stat().st_mode) == 0o400
+PY
+then
+  passed=$((passed + 1)); echo "OK:   output cleanup does not enter junction targets"
+else
+  failed=$((failed + 1)); echo "FAIL: output cleanup entered a junction" >&2
 fi
 
 echo
@@ -361,6 +399,8 @@ assert "--generated-dir benchmark-data" in run
 assert "--out-dir site-results" in run
 assert "benchmark/assemble_results.py" in readme
 assert "--results-dir site-results" in readme
+assert "does not generate the complete Pages site" in readme
+assert "benchmark/pages_generate.py" in readme
 assert readme.count(
     "git fetch origin benchmark-results:refs/remotes/origin/benchmark-results"
 ) == 2

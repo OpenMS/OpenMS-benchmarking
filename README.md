@@ -180,9 +180,9 @@ kept once when the bytes are identical; differing bytes at the same relative
 path fail the build instead of letting one copy silently replace the other.
 Keeping only one source would drop runs that exist nowhere else.
 
-To reproduce the complete Pages dashboard locally, check out the generated
-results branch beside the main worktree, run the same assembler as CI, then
-render that assembled directory:
+To reproduce the benchmark report shown within the Pages site locally, check
+out the generated results branch beside the main worktree, run the same
+assembler as CI, then render that assembled directory:
 
 ```bash
 git fetch origin benchmark-results:refs/remotes/origin/benchmark-results
@@ -196,6 +196,10 @@ python3 benchmark/report/report_generate.py render \
   --results-dir site-results \
   --out dashboard.html
 ```
+
+This creates only the standalone `dashboard.html` benchmark report, equivalent
+to `site/report.html` in CI. It does not generate the complete Pages site built
+by `benchmark/pages_generate.py`, including its landing and ProteoBench pages.
 
 The worktree command is needed only once. On later runs, fetch and update that
 worktree before assembling:

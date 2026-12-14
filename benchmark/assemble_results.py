@@ -25,12 +25,28 @@ def _overlaps(left, right):
     return left == right or left in right.parents or right in left.parents
 
 
+def _is_link_or_junction(path):
+    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+
+
 def _make_tree_writable(root):
     """Allow a copied tree to be replaced even if its source was read only."""
-    for path in (root, *root.rglob("*")):
-        if path.is_symlink():
-            continue
-        path.chmod(path.stat().st_mode | stat.S_IWUSR)
+    if _is_link_or_junction(root):
+        return
+    for directory, dirnames, filenames in os.walk(
+        root, topdown=True, followlinks=False
+    ):
+        directory = Path(directory)
+        directory.chmod(directory.stat().st_mode | stat.S_IWUSR)
+        dirnames[:] = [
+            name
+            for name in dirnames
+            if not _is_link_or_junction(directory / name)
+        ]
+        for name in filenames:
+            path = directory / name
+            if not _is_link_or_junction(path):
+                path.chmod(path.stat().st_mode | stat.S_IWUSR)
 
 
 def _install_output(staging, out_dir):
