@@ -170,6 +170,7 @@ class ValidationTest(unittest.TestCase):
             "run_id": lambda d: d["run"].__setitem__("run_id", "999"),
             "runtime": lambda d: d["identity"]["runtime"].__setitem__("runtime_source", "source"),
             "benchmark": lambda d: d["identity"].__setitem__("benchmark", "openswath_dia"),
+            "invalid_time": lambda d: d["run"].__setitem__("run_at", "not-a-time"),
             "naive_time": lambda d: d["run"].__setitem__("run_at", "2026-11-07T03:17:21"),
             "old_time": lambda d: d["run"].__setitem__("run_at", "2026-11-01T00:00:00Z"),
             "not_an_object": None,
@@ -609,6 +610,34 @@ class RecoveryFlowTest(unittest.TestCase):
 
 
 class CliValidationTest(unittest.TestCase):
+    def test_valid_nightly_values_parse(self) -> None:
+        self.assertEqual(rnr.parse_nightly("37, 38"), {37, 38})
+
+    def test_invalid_nightly_values_are_usage_errors(self) -> None:
+        for value in ("abc", "37.5", "37,abc", " ", ""):
+            with self.subTest(value=value):
+                stderr = io.StringIO()
+                with mock.patch.object(rnr, "git") as git_call:
+                    with contextlib.redirect_stderr(stderr):
+                        result = rnr.main(["--nightly", value])
+
+                self.assertEqual(result, 2)
+                self.assertIn("invalid --nightly value", stderr.getvalue())
+                self.assertNotIn("Traceback", stderr.getvalue())
+                git_call.assert_not_called()
+
+    def test_invalid_min_run_at_is_a_usage_error(self) -> None:
+        stderr = io.StringIO()
+        with mock.patch.object(rnr, "git") as git_call:
+            with contextlib.redirect_stderr(stderr):
+                result = rnr.main(["--min-run-at", "nope"])
+
+        self.assertEqual(result, 2)
+        self.assertIn("invalid --min-run-at value", stderr.getvalue())
+        self.assertIn("nope", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+        git_call.assert_not_called()
+
     def test_duplicate_run_ids_fail_before_artifact_discovery(self) -> None:
         stderr = io.StringIO()
 

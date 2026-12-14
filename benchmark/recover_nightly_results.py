@@ -276,10 +276,24 @@ def find_result_json(root: Path, file_prefix: str) -> Path:
 
 
 def parse_run_at(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise RecoveryError(f"invalid timestamp: {value!r}") from exc
     if parsed.tzinfo is None:
         raise RecoveryError(f"run.run_at is not timezone-aware: {value!r}")
     return parsed
+
+
+def parse_nightly(value: str) -> set[int]:
+    """Parse a nonempty comma-separated nightly run selection."""
+    tokens = [token.strip() for token in value.split(",")]
+    if not value.strip() or not all(tokens):
+        raise ValueError(f"invalid --nightly value: {value!r}")
+    try:
+        return {int(token) for token in tokens}
+    except ValueError:
+        raise ValueError(f"invalid --nightly value: {value!r}") from None
 
 
 def validate_result(
@@ -623,10 +637,18 @@ def main(argv=None) -> int:
 
     repo_dir = Path(args.repo_dir).resolve()
     staging = Path(args.staging_dir).resolve()
-    min_run_at = parse_run_at(args.min_run_at)
+    try:
+        min_run_at = parse_run_at(args.min_run_at)
+    except RecoveryError as exc:
+        print(f"ERROR: invalid --min-run-at value: {exc}", file=sys.stderr)
+        return 2
 
-    if args.nightly:
-        wanted = {int(token) for token in args.nightly.split(",") if token.strip()}
+    if args.nightly is not None:
+        try:
+            wanted = parse_nightly(args.nightly)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
         bench_ids = [b for b, n in NIGHTLY_BY_BENCH.items() if n in wanted]
         missing = sorted(wanted - {NIGHTLY_BY_BENCH[b] for b in bench_ids})
         if missing:
