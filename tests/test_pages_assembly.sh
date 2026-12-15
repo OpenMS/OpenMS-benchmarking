@@ -402,6 +402,67 @@ else
 fi
 
 total=$((total + 1))
+if "$PYTHON" - "$ASSEMBLER" "$TMP/output-junction-test" <<'PY'
+import contextlib
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("assemble_results", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+external = root / "unrelated"
+out = root / "site-results"
+sentinel = external / "sentinel.txt"
+external.mkdir(parents=True)
+sentinel.write_text("keep", encoding="utf-8")
+
+if sys.platform == "win32":
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(out), str(external)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    junction_check = (
+        mock.patch.object(Path, "is_junction", None)
+        if hasattr(Path, "is_junction")
+        else contextlib.nullcontext()
+    )
+    symlink_check = contextlib.nullcontext()
+else:
+    out.symlink_to(external, target_is_directory=True)
+    real_is_symlink = Path.is_symlink
+    junction_check = mock.patch.object(
+        Path, "is_junction", lambda path: path == out, create=True
+    )
+    symlink_check = mock.patch.object(
+        Path,
+        "is_symlink",
+        lambda path: False if path == out else real_is_symlink(path),
+    )
+
+with junction_check, symlink_check:
+    try:
+        module.assemble_results(root / "history", root / "generated", out)
+    except module.AssemblyError as exc:
+        assert "symlink or junction" in str(exc)
+    else:
+        raise AssertionError("junction output directory was accepted")
+
+assert sentinel.read_text(encoding="utf-8") == "keep"
+assert out.exists()
+PY
+then
+  passed=$((passed + 1)); echo "OK:   junction output root is rejected before resolution"
+else
+  failed=$((failed + 1)); echo "FAIL: junction output root was modified" >&2
+fi
+
+total=$((total + 1))
 if "$PYTHON" - "$ASSEMBLER" "$TMP/hardlink-cleanup-test" <<'PY'
 import importlib.util
 import os

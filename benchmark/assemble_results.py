@@ -34,6 +34,8 @@ def _is_link_or_junction(path):
     if os.name == "nt":
         try:
             attributes = getattr(path.lstat(), "st_file_attributes", 0)
+        except FileNotFoundError:
+            return False
         except OSError:
             return True
         reparse_point = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -94,8 +96,10 @@ def assemble_results(history_dir, generated_dir, out_dir):
     history_dir = Path(history_dir).resolve()
     generated_dir = Path(generated_dir).resolve()
     requested_out = Path(out_dir)
-    if requested_out.is_symlink():
-        raise AssemblyError(f"output directory must not be a symlink: {requested_out}")
+    if _is_link_or_junction(requested_out):
+        raise AssemblyError(
+            f"output directory must not be a symlink or junction: {requested_out}"
+        )
     if requested_out.exists() and not requested_out.is_dir():
         raise AssemblyError(f"output directory must be a directory: {requested_out}")
     out_dir = requested_out.resolve()
