@@ -665,6 +665,11 @@ def test_formatter_helpers():
     assert fmt_seconds(5.05) == "5.0s"
     assert fmt_seconds(65.0) == "1m 05s"
     assert fmt_seconds(3665.0) == "1h 01m 05s"
+    assert fmt_seconds(123.0) == "2m 03s"
+    assert fmt_seconds(4581) == "1h 16m 21s"
+    assert fmt_seconds(59.6) == "1m 00s"
+    assert fmt_seconds(119.97) == "2m 00s"
+    assert fmt_seconds(3599.6) == "1h 00m 00s"
     assert fmt_bytes(149265170) == "142.4 MiB"
     assert fmt_bytes(41328 * 1024) == "40.4 MiB"
     print("  PASS: formatter helpers")
