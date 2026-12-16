@@ -12,8 +12,9 @@
 #                      audit-machine path recorded here)
 #   --sage-bin PATH    Sage executable to verify (default: $SAGE_BIN, else the
 #                      audit-machine path recorded here)
-#   --skip-binaries    do not check the engine executables (bundle mode does this
-#                      by default; the bundle does not redistribute binaries)
+#   --skip-binaries    do not check the engine executables (bundle mode skips
+#                      them only if none is configured; binaries are not
+#                      redistributed)
 #
 # The binary hash check never trusts a path from the repository: it hashes the
 # executable you configure and compares the digest with binaries.sha256. The
@@ -23,10 +24,14 @@ set -uo pipefail
 REP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT=""
 BUNDLE=""
+if [ -n "${PROSE_BIN:-}" ] || [ -n "${SAGE_BIN:-}" ]; then
+  EXPLICIT_BINS=1
+else
+  EXPLICIT_BINS=0
+fi
 PROSE_BIN="${PROSE_BIN:-/home/nej1gotnochill/openms-pr9975/build/bin/ProSE}"
 SAGE_BIN="${SAGE_BIN:-/home/nej1gotnochill/sage-pxd/bin/sage-v0.15.0-beta.2-x86_64-unknown-linux-gnu/sage}"
 CHECK_BINS=""
-EXPLICIT_BINS=0
 rc=0
 
 usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -125,7 +130,7 @@ if [ "$CHECK_BINS" -eq 1 ]; then
   check_bin ProSE "$PROSE_BIN"
   check_bin Sage "$SAGE_BIN"
 else
-  echo "== 2/4 engine executables skipped (bundle mode or --skip-binaries)"
+  echo "== 2/4 engine executables skipped (bundle mode default or --skip-binaries)"
   echo "   binary digests are published in binaries.sha256"
 fi
 

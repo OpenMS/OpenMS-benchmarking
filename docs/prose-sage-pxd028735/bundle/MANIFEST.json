@@ -203,6 +203,5 @@
     }
   ],
   "generated_by": "make_bundle.py",
-  "source_hashes": "hashes.sha256",
-  "source_run_root": "/home/nej1gotnochill/prose-sage-pxd028735"
+  "source_hashes": "hashes.sha256"
 }

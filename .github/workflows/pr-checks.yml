@@ -65,6 +65,9 @@ jobs:
             python "$f"
           done
 
+      - name: Run ProSE vs Sage verification tests
+        run: python docs/prose-sage-pxd028735/test_reproduce_and_bundle.py
+
       - name: Run shell contract tests
         shell: bash
         run: |

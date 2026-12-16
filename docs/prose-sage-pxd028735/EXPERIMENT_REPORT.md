@@ -713,8 +713,8 @@ bash reproduce.sh /path/to/prose-sage-pxd028735  # defaults to ~/prose-sage-pxd0
    (`--prose-bin`, `--sage-bin`, `$PROSE_BIN`, `$SAGE_BIN`, or the audit-machine defaults),
    compares each digest with `binaries.sha256`, records the path and the reported version, and
    fails with an actionable message when a path is missing, is not executable, or is a different
-   build. The binaries are not redistributed, so `--bundle` skips this check by default (use
-   `--skip-binaries` to skip it in run-root mode).
+   build. The binaries are not redistributed, so `--bundle` skips this check only when neither a
+   binary flag nor the matching environment variable is set; `--skip-binaries` always opts out.
 3. Re-runs `emit_tables.py`, which recomputes every table and every class count from the raw idXML
    and TSV, asserts the 18 log-to-output identities, and diffs the regenerated tables against the
    ones printed in Section 7.

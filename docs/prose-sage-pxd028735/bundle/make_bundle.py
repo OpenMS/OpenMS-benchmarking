@@ -19,12 +19,15 @@ What is dropped, exactly:
 
 The source file SHA-256 of every bundled file is recorded in MANIFEST.json, so
 the projection can be related back to the frozen outputs documented in
-hashes.sha256.
+hashes.sha256. Every entry in hashes.sha256 is verified before any output is
+written, including the mzML inputs and Sage configs that are checked but not
+projected.
 
 Usage:
     make_bundle.py <run root> [<bundle dir>]
 
-Rerunning it on the same run root produces byte-identical files.
+Rerunning it on the same run root, or on identical inputs in another directory,
+produces byte-identical files. The manifest records no absolute run-root path.
 """
 import collections
 import gzip
@@ -130,6 +133,19 @@ def main():
     if not expected:
         raise SystemExit("hashes.sha256 is empty or missing")
 
+    # Verify every pinned input before writing any output, including files that
+    # are only hash-inventoried and never projected (mzML inputs, Sage configs).
+    verified = {}
+    for name, want in expected.items():
+        path = os.path.join(root, name)
+        if not os.path.isfile(path):
+            raise SystemExit("missing frozen input: %s" % path)
+        digest = sha256_file(path)
+        if digest != want:
+            raise SystemExit("hash mismatch for %s: %s != documented %s"
+                             % (name, digest, want))
+        verified[name] = (path, digest)
+
     entries = []
 
     def emit(rel, data, source, source_sha, transform):
@@ -147,14 +163,12 @@ def main():
         })
 
     def source(name):
+        if name in verified:
+            return verified[name]
         path = os.path.join(root, name)
         if not os.path.isfile(path):
             raise SystemExit("missing frozen input: %s" % path)
-        digest = sha256_file(path)
-        if name in expected and expected[name] != digest:
-            raise SystemExit("hash mismatch for %s: %s != documented %s"
-                             % (name, digest, expected[name]))
-        return path, digest
+        return path, sha256_file(path)
 
     # --- results: trimmed, deterministic gzip -------------------------------------------
     for cond in ("A", "B"):
@@ -204,7 +218,6 @@ def main():
                        "A deterministic projection of the frozen PXD028735 run root; every "
                        "field and log line the verification scripts read is retained.",
         "generated_by": "make_bundle.py",
-        "source_run_root": root,
         "source_hashes": "hashes.sha256",
         "files": entries,
     }

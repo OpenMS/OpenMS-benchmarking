@@ -55,7 +55,7 @@ bash reproduce.sh --bundle
 This performs four checks and exits non-zero on any mismatch:
 
 1. `sha256sum -c bundle/SHA256SUMS`.
-2. Engine executables (skipped in bundle mode; see Section 5).
+2. Engine executables (skipped in bundle mode unless a binary is configured; see Section 5).
 3. `emit_tables.py` recomputes every table and every class count from the
    bundled idXML and TSV, asserts the 18 log-to-output identities, and diffs the
    result against the checked-in `tables.md`.
@@ -117,7 +117,9 @@ bash reproduce.sh --bundle \
 actionable message, hashes the executable you name, compares it with
 `binaries.sha256`, and records its path and version. A mismatching digest is a
 failure, never a warning. The audit machine's paths are only defaults; they are
-not read from the repository.
+not read from the repository. Configuring either form in `--bundle` mode enables
+the binary checks; `--skip-binaries` always opts out, even when a binary is
+configured.
 
 ProSE's build prints no version string on `--version`, so `reproduce.sh` reports
 `(no --version output)` for it; the SHA-256 digest is the identifier. Sage
@@ -143,6 +145,9 @@ On a machine that has the frozen run root:
 python3 make_bundle.py /path/to/prose-sage-pxd028735
 ```
 
-The script first checks the 11 source digests against `../hashes.sha256` and
-aborts on any mismatch. It writes the same files with the same content, so a
-rebuild creates no diff.
+The script first verifies all 11 source digests in `../hashes.sha256` before
+writing any output, including the mzML inputs and Sage configs that are checked
+but not bundled. A missing file or a mismatched digest aborts with no files
+written. It writes the same files with the same content, and the manifest
+records no absolute run-root path, so rebuilding identical inputs in different
+directories produces identical bundles.
