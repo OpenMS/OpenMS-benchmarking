@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/OpenMS/OpenMS-benchmarking/main/benchmark/provenance.schema.json",
+  "title": "OpenMS benchmark run provenance",
+  "description": "Version 1 provenance manifest written alongside one benchmark run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "sources", "benchmark", "dataset", "run", "environment"],
+  "properties": {
+    "schema": {"const": "openms-benchmarking/provenance/v1"},
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["openms", "openms_benchmarking"],
+      "properties": {
+        "openms": {"$ref": "#/$defs/source"},
+        "openms_benchmarking": {"$ref": "#/$defs/source"}
+      }
+    },
+    "benchmark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "definition", "parameters"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "definition": {"type": ["object", "null"]},
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "revision", "files"],
+      "properties": {
+        "id": {"type": ["string", "null"]},
+        "revision": {"type": ["string", "null"]},
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "file", "bytes", "sha256"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "file": {"type": ["string", "null"]},
+              "bytes": {"type": ["integer", "null"], "minimum": 0},
+              "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "started_at", "completed_at", "status", "failure"],
+      "properties": {
+        "id": {"type": ["string", "null"]},
+        "started_at": {"type": "string", "format": "date-time"},
+        "completed_at": {"type": "string", "format": "date-time"},
+        "status": {"enum": ["success", "failure"]},
+        "failure": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["exit_code", "message"],
+              "properties": {
+                "exit_code": {"type": "integer"},
+                "message": {"type": "string", "minLength": 1}
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "success"}}},
+          "then": {"properties": {"failure": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "failure"}}},
+          "then": {"properties": {"failure": {"type": "object"}}}
+        }
+      ]
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operating_system", "architecture", "python", "dependencies"],
+      "properties": {
+        "operating_system": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "release"],
+          "properties": {
+            "name": {"type": ["string", "null"]},
+            "release": {"type": ["string", "null"]}
+          }
+        },
+        "architecture": {"type": ["string", "null"]},
+        "python": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["implementation", "version"],
+          "properties": {
+            "implementation": {"type": ["string", "null"]},
+            "version": {"type": ["string", "null"]}
+          }
+        },
+        "dependencies": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tools", "python_packages"],
+          "properties": {
+            "tools": {"$ref": "#/$defs/versionMap"},
+            "python_packages": {"$ref": "#/$defs/versionMap"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "commit"],
+      "properties": {
+        "repository": {"type": "string", "format": "uri"},
+        "commit": {"type": ["string", "null"], "pattern": "^[0-9a-fA-F]{40}$"}
+      }
+    },
+    "versionMap": {
+      "type": "object",
+      "additionalProperties": {"type": ["string", "null"]}
+    }
+  }
+}

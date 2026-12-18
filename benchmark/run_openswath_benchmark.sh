@@ -12,6 +12,7 @@
 #
 # Results (RESULTS_DIR/):
 #   openswath.json     machine-readable metrics
+#   provenance-openswath_dia.json  versioned run provenance manifest
 #   summary.txt        human-readable summary
 #   stages.tsv         raw per-stage metrics
 #   logs/              full stdout/stderr of every stage
@@ -35,6 +36,23 @@ fi
 
 rm -rf "${RESULTS_DIR}"
 mkdir -p "${RESULTS_DIR}/logs"
+
+PROVENANCE_ARGS=(
+  --dataset-id "openms-openswathworkflow-1"
+  --dataset-file "spectra=${FIXTURES_DIR}/OpenSwathWorkflow_1_input.mzML"
+  --dataset-file "library=${FIXTURES_DIR}/OpenSwathWorkflow_1_input.TraML"
+  --dataset-file "retention_time=${FIXTURES_DIR}/OpenSwathWorkflow_1_input.trafoXML"
+  --parameter "expected_features=6"
+  --parameter "runtime_source=${PROVENANCE_RUNTIME_SOURCE:-}"
+  --parameter "package_filename=${PROVENANCE_PACKAGE_FILENAME:-}"
+  --parameter "package_sha256=${PROVENANCE_PACKAGE_SHA256:-}"
+  --parameter "package_archive_dir=${PROVENANCE_PACKAGE_ARCHIVE_DIR:-}"
+  --parameter "package_date=${PROVENANCE_PACKAGE_DATE:-}"
+)
+# shellcheck source=benchmark/provenance.sh
+source "${SCRIPT_DIR}/provenance.sh"
+provenance_enable "${RESULTS_DIR}/provenance-openswath_dia.json" "openswath_dia" \
+  "${SCRIPT_DIR}/definitions/openswath.json"
 
 # --- helpers -----------------------------------------------------------------
 

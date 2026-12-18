@@ -149,7 +149,27 @@ the shared libraries and shared data the binaries need at runtime (OpenSwath
 only). `OPENMS_SHA` is recorded in the results. Each script writes to
 `RESULTS_DIR/` (default `./results`): a machine-readable JSON, a
 human-readable `summary.txt`, raw per-stage `stages.tsv`, full stage logs,
-and pipeline outputs.
+pipeline outputs, and a `provenance-<benchmark>.json` manifest.
+
+Each supported runner writes a manifest conforming to
+[`benchmark/provenance.schema.json`](benchmark/provenance.schema.json). The
+versioned `openms-benchmarking/provenance/v1` structure records both repository
+revisions, the benchmark definition and runtime parameters, dataset identity
+and input hashes, UTC start and completion times, OS and architecture, Python
+and tool versions, and the final execution status. Values that cannot be
+determined are JSON `null`; they are never guessed or silently omitted. A
+failed run that reached result-directory setup still writes a manifest with an
+exit code and failure message.
+
+The top-level fields are `sources` (OpenMS and this repository), `benchmark`
+(definition plus effective runner parameters), `dataset` (identifier,
+revision, input file names, sizes and SHA256 values), `run` (identifier, UTC
+timestamps, status and failure), and `environment` (platform, Python and tool
+versions). Local runs normally have a `null` run identifier. Dataset identifiers
+and revisions supplied only by CI are also `null` when a local caller does not
+provide them; byte hashes still identify files that are available. The three
+runner scripts generate manifests directly. External ProteoBench reference
+results have no repository runner and therefore remain outside this contract.
 
 Results and reporting
 --------
@@ -167,6 +187,8 @@ benchmark/results/                 # on main
 benchmark-results (branch)         # generated run history (nightly commits)
   openms/smoke-<run-id>.json
   openswath_dia/openms/openswath_dia-<run-id>.json
+  provenance/smoke/<run-id>.json
+  provenance/openswath_dia/<run-id>.json
 ```
 
 `main` keeps code, the pinned ProteoBench snapshot, the tool-reference JSONs
@@ -179,6 +201,8 @@ runs, plus `main`'s `tools/`, and renders it. A run present in both trees is
 kept once when the bytes are identical; differing bytes at the same relative
 path fail the build instead of letting one copy silently replace the other.
 Keeping only one source would drop runs that exist nowhere else.
+The parallel `provenance/` tree is copied into the assembled output unchanged
+but is outside the renderer's result discovery paths.
 
 Recover a nightly run whose persistence failed with
 `benchmark/recover_nightly_results.py`: it is dry-run by default and never

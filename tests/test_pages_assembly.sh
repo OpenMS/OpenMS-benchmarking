@@ -7,6 +7,7 @@
 #   * a duplicated relative path is kept once when byte-identical
 #   * a conflicting duplicate fails the build instead of silently winning
 #   * main's tools/ reference JSONs are retained
+#   * provenance manifests are retained outside result discovery paths
 #   * missing data, empty generated history, or missing tools fail clearly
 #   * the assembled tree is exactly what the renderer expects (no duplicates)
 #
@@ -97,7 +98,9 @@ make_repo() {
     fixture_result "$REPO/benchmark/results/tools/proteobench-Exp-1.json" Exp-1 proteobench
   fi
   if [[ "$with_data" == "yes" ]]; then
-    mkdir -p "$REPO/benchmark-data/openms" "$REPO/benchmark-data/openswath_dia/openms"
+    mkdir -p "$REPO/benchmark-data/openms" "$REPO/benchmark-data/openswath_dia/openms" \
+      "$REPO/benchmark-data/provenance/smoke" \
+      "$REPO/benchmark-data/provenance/openswath_dia"
     if [[ "$with_runs" == "yes" ]]; then
       fixture_result "$REPO/benchmark-data/openms/smoke-42333314804.json" 42333314804 smoke
       fixture_result "$REPO/benchmark-data/openms/smoke-42951989482.json" 42951989482 smoke
@@ -107,6 +110,10 @@ make_repo() {
       fixture_result \
         "$REPO/benchmark-data/openswath_dia/openms/openswath_dia-42951989482.json" \
         42951989482 openswath_dia
+      printf '{"schema":"openms-benchmarking/provenance/v1"}\n' \
+        > "$REPO/benchmark-data/provenance/smoke/42333314804.json"
+      printf '{"schema":"openms-benchmarking/provenance/v1"}\n' \
+        > "$REPO/benchmark-data/provenance/openswath_dia/42333314804.json"
     fi
     case "$duplicate" in
       none) ;;
@@ -208,6 +215,9 @@ check "generated runs from the data branch are published" \
 check "main's tools/ reference result is published" \
   "the tool reference JSON is missing" \
   test -f "$REPO/site-results/tools/proteobench-Exp-1.json"
+check "generated provenance manifests are preserved" \
+  "the data branch's provenance tree was not assembled" \
+  test -f "$REPO/site-results/provenance/smoke/42333314804.json"
 counts="$(renderer_counts)"
 check "renderer sees exactly 6 runs and 1 tool result (no duplicates)" \
   "renderer saw '$counts' (want '6 1')" \
@@ -269,6 +279,7 @@ assert assemble.get("env", {}).get("HISTORY_DIR") == "benchmark/results"
 assert 'HISTORY_DIR="$HISTORY_DIR/$family"' in run or "$HISTORY_DIR/$family" in run
 assert "$DATA_DIR/$family" in run
 assert "$HISTORY_DIR/tools" in run
+assert 'copy_family "provenance" "$DATA_DIR/provenance"' in run
 assert "cmp -s" in run, "duplicate relative paths must be compared, not overwritten"
 assert "::error::conflicting result at" in run, "conflicting duplicates must fail"
 assert "frozen" not in text, "comments must not claim main's result trees are frozen"
