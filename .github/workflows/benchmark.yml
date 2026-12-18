@@ -571,6 +571,11 @@ jobs:
           LD_LIBRARY_PATH: ${{ inputs.runtime_source != 'package' && format('{0}/openms/build/lib:{0}/openms/build/vcpkg_installed/x64-linux-dynamic/lib', github.workspace) || '' }}
           OPENMS_DATA_PATH: ${{ inputs.runtime_source != 'package' && format('{0}/openms/share/OpenMS', github.workspace) || '' }}
           OPENMS_SHA: ${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
+          PROVENANCE_RUNTIME_SOURCE: ${{ inputs.runtime_source }}
+          PROVENANCE_PACKAGE_FILENAME: ${{ needs.package-runtime.outputs.package_filename }}
+          PROVENANCE_PACKAGE_SHA256: ${{ needs.package-runtime.outputs.package_sha256 }}
+          PROVENANCE_PACKAGE_ARCHIVE_DIR: ${{ needs.package-runtime.outputs.archive_dir }}
+          PROVENANCE_PACKAGE_DATE: ${{ needs.package-runtime.outputs.package_date }}
           RESULTS_DIR: ${{ github.workspace }}/results
         run: bash benchmark/run_smoke_benchmark.sh
 
@@ -655,6 +660,7 @@ jobs:
           name: benchmark-smoke-diagnostics-${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
           path: |
             results/smoke.json
+            results/provenance-smoke.json
             results/decoy.fasta
             results/comet.idXML
             results/rescored.idXML
@@ -726,6 +732,11 @@ jobs:
           LD_LIBRARY_PATH: ${{ inputs.runtime_source != 'package' && format('{0}/openms/build/lib:{0}/openms/build/vcpkg_installed/x64-linux-dynamic/lib', github.workspace) || '' }}
           OPENMS_DATA_PATH: ${{ inputs.runtime_source != 'package' && format('{0}/openms/share/OpenMS', github.workspace) || '' }}
           OPENMS_SHA: ${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
+          PROVENANCE_RUNTIME_SOURCE: ${{ inputs.runtime_source }}
+          PROVENANCE_PACKAGE_FILENAME: ${{ needs.package-runtime.outputs.package_filename }}
+          PROVENANCE_PACKAGE_SHA256: ${{ needs.package-runtime.outputs.package_sha256 }}
+          PROVENANCE_PACKAGE_ARCHIVE_DIR: ${{ needs.package-runtime.outputs.archive_dir }}
+          PROVENANCE_PACKAGE_DATE: ${{ needs.package-runtime.outputs.package_date }}
           RESULTS_DIR: ${{ github.workspace }}/results-openswath
         run: bash benchmark/run_openswath_benchmark.sh
 
@@ -811,6 +822,7 @@ jobs:
           name: benchmark-openswath-diagnostics-${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
           path: |
             results-openswath/openswath.json
+            results-openswath/provenance-openswath_dia.json
             results-openswath/output.featureXML
             results-openswath/output.chrom.mzML
             results-openswath/output.json
@@ -1198,6 +1210,9 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/openms/build/lib:${{ github.workspace }}/openms/build/vcpkg_installed/x64-linux-dynamic/lib
           OPENMS_DATA_PATH: ${{ github.workspace }}/openms/share/OpenMS
           OPENMS_SHA: ${{ needs.build-openms-onnx.outputs.openms_sha }}
+          PROVENANCE_RUNTIME_SOURCE: source
+          PROVENANCE_DATASET_ID: openms-bsa-examples
+          PROVENANCE_DATASET_REVISION: ${{ needs.build-openms-onnx.outputs.openms_sha }}
           RESULTS_DIR: ${{ github.workspace }}/results-prose
         run: bash benchmark/run_prose_benchmark.sh
 
@@ -1269,6 +1284,7 @@ jobs:
           name: benchmark-prose-diagnostics-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: |
             results-prose/prose.json
+            results-prose/provenance-prose_peptdeep.json
             results-prose/baseline.idXML
             results-prose/peptdeep.idXML
             results-prose/baseline_summary.yaml
@@ -1362,6 +1378,9 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/openms/build/lib:${{ github.workspace }}/openms/build/vcpkg_installed/x64-linux-dynamic/lib
           OPENMS_DATA_PATH: ${{ github.workspace }}/openms/share/OpenMS
           OPENMS_SHA: ${{ needs.build-openms-onnx.outputs.openms_sha }}
+          PROVENANCE_RUNTIME_SOURCE: source
+          PROVENANCE_DATASET_ID: PXD028735
+          PROVENANCE_DATASET_REVISION: LFQ_Orbitrap_DDA_Condition_A_Sample_Alpha_01
           RESULTS_DIR: ${{ github.workspace }}/results-prose-pxd028735-A
         run: bash benchmark/run_prose_benchmark.sh
 
@@ -1431,6 +1450,9 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/openms/build/lib:${{ github.workspace }}/openms/build/vcpkg_installed/x64-linux-dynamic/lib
           OPENMS_DATA_PATH: ${{ github.workspace }}/openms/share/OpenMS
           OPENMS_SHA: ${{ needs.build-openms-onnx.outputs.openms_sha }}
+          PROVENANCE_RUNTIME_SOURCE: source
+          PROVENANCE_DATASET_ID: PXD028735
+          PROVENANCE_DATASET_REVISION: LFQ_Orbitrap_DDA_Condition_B_Sample_Alpha_01
           RESULTS_DIR: ${{ github.workspace }}/results-prose-pxd028735-B
         run: bash benchmark/run_prose_benchmark.sh
 
@@ -1503,6 +1525,7 @@ jobs:
           name: benchmark-prose-pxd028735-diagnostics-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: |
             results-prose-pxd028735-A/prose.json
+            results-prose-pxd028735-A/provenance-prose_peptdeep.json
             results-prose-pxd028735-A/baseline.idXML
             results-prose-pxd028735-A/peptdeep.idXML
             results-prose-pxd028735-A/baseline_summary.yaml
@@ -1512,6 +1535,7 @@ jobs:
             results-prose-pxd028735-A/meta.txt
             results-prose-pxd028735-A/logs/**
             results-prose-pxd028735-B/prose.json
+            results-prose-pxd028735-B/provenance-prose_peptdeep.json
             results-prose-pxd028735-B/baseline.idXML
             results-prose-pxd028735-B/peptdeep.idXML
             results-prose-pxd028735-B/baseline_summary.yaml
@@ -1789,6 +1813,11 @@ jobs:
           OPENMS_BIN: ${{ steps.extract.outputs.prefix }}/usr/bin
           ENGINES_DIR: ${{ steps.extract.outputs.prefix }}/usr/share/OpenMS/THIRDPARTY
           OPENMS_SHA: nightly-deb-${{ steps.package.outputs.pkg_date }}
+          PROVENANCE_RUNTIME_SOURCE: package
+          PROVENANCE_PACKAGE_FILENAME: ${{ steps.package.outputs.filename }}
+          PROVENANCE_PACKAGE_SHA256: ${{ steps.package.outputs.sha256 }}
+          PROVENANCE_PACKAGE_ARCHIVE_DIR: ${{ steps.archive.outputs.dir }}
+          PROVENANCE_PACKAGE_DATE: ${{ steps.package.outputs.pkg_date }}
           RESULTS_DIR: ${{ github.workspace }}/nightly-deb-probe-results/smoke
         run: |
           # OPENMS_DATA_PATH is exported ONLY if the runtime probe proved it
