@@ -393,7 +393,10 @@ def parse_traml(path):
                 try:
                     numeric_mz = float(precursor_mz)
                 except ValueError:
-                    numeric_mz = None  # non-numeric; never a checkable value
+                    # Non-numeric/empty: treat like an absent supported m/z so
+                    # it creates no precursor identity and stays (None, charge).
+                    numeric_mz = None
+                    precursor_mz = None
                 if numeric_mz is not None and not math.isfinite(numeric_mz):
                     raise OpenSwathMetricsError(
                         "TraML %s transition %r declares a non-finite precursor "
