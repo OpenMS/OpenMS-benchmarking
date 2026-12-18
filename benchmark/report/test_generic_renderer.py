@@ -568,7 +568,7 @@ def test_stage_regression_detection():
             "performance": {
                 "build": {},
                 "stages": [
-                    {"name": "comet", "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
                 ],
             },
             "metrics": {"verdict": "pass"},
@@ -580,7 +580,7 @@ def test_stage_regression_detection():
             "performance": {
                 "build": {},
                 "stages": [
-                    {"name": "comet", "wall_time_s": 5.0, "status": "fail"},
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "fail"},
                 ],
             },
             "metrics": {"verdict": "pass"},
@@ -613,6 +613,70 @@ def test_stage_regression_detection():
             html_content = f.read()
         assert "Regression detected" in html_content
         print("  PASS: stage regression detection")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_optional_stage_skip_is_not_regression():
+    """An optional stage going pass -> skipped must not be marked as a regression.
+
+    Matches the actual behaviour of benchmark/run_smoke_benchmark.sh, which runs
+    percolator with required: false and records skipped when the small fixture
+    produces too few PSMs. The Status card's own note already says only required
+    stage flips count; the regression check now enforces that.
+    """
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        base = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "old"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "required": False, "wall_time_s": 1.0, "status": "pass"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        current = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "new"}},
+            "run": {"run_id": "2", "run_at": "2026-08-02", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "required": False, "wall_time_s": 0.0,
+                     "status": "skipped",
+                     "reason": "optional stage failed (exit 1); fixture too small for this stage"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(base, f)
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-2.json"), "w") as f:
+            json.dump(current, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        cur = openms_runs[-1]
+        bl = openms_runs[0]
+
+        import datetime as _dt
+        out_path = os.path.join(tmpdir, "report.html")
+        render(cur, bl, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+        assert "No regression detected" in html_content, (
+            "Optional stage skip must not trigger regression detection; "
+            "expected 'No regression detected' in Status card.")
+        assert "Regression detected:" not in html_content, (
+            "Optional stage skip must not surface as 'Regression detected:'.")
+        print("  PASS: optional stage skip is not a regression")
     finally:
         shutil.rmtree(tmpdir)
 
@@ -1899,6 +1963,7 @@ def main():
         test_flat_compare_empty_sections,
         test_smoke_comparison_shows_stage_data,
         test_stage_regression_detection,
+        test_optional_stage_skip_is_not_regression,
         test_proteobench_no_spurious_stage_keys,
         test_normalize_openswath_to_v2,
         test_normalize_openswath_rejects_nonfinite,
