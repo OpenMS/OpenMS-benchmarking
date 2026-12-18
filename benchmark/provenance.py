@@ -9,12 +9,25 @@ import json
 import os
 import platform
 import re
+import stat
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = "openms-benchmarking/provenance/v1"
+EXPECTED_TOOLS = {
+    "smoke": (
+        "FileConverter",
+        "CometAdapter",
+        "DecoyDatabase",
+        "PercolatorAdapter",
+        "comet_engine",
+        "percolator_engine",
+    ),
+    "openswath_dia": ("openswath",),
+    "prose_peptdeep": ("prose",),
+}
 
 
 def _utc_now() -> str:
@@ -71,29 +84,38 @@ def _dataset_files(values: list[str]) -> list[dict]:
         if not separator or not name:
             raise ValueError(f"expected NAME=PATH, got {value!r}")
         path = Path(raw_path)
-        if not path.is_file():
-            files.append({"name": name, "file": path.name or None, "bytes": None, "sha256": None})
+        item = {"name": name, "file": path.name or None, "bytes": None, "sha256": None}
+        try:
+            file_stat = path.stat()
+        except OSError:
+            files.append(item)
             continue
+        if not stat.S_ISREG(file_stat.st_mode):
+            files.append(item)
+            continue
+        item["bytes"] = file_stat.st_size
         digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        files.append(
-            {
-                "name": name,
-                "file": path.name,
-                "bytes": path.stat().st_size,
-                "sha256": digest.hexdigest(),
-            }
-        )
+        try:
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError:
+            files.append(item)
+            continue
+        item["sha256"] = digest.hexdigest()
+        files.append(item)
     return files
 
 
-def _tool_versions(metadata_file: Path | None) -> dict[str, str | None]:
-    tools: dict[str, str | None] = {}
+def _tool_versions(metadata_file: Path | None, benchmark: str) -> dict[str, str | None]:
+    tools = {name: None for name in EXPECTED_TOOLS.get(benchmark, ())}
     if metadata_file is None or not metadata_file.is_file():
         return tools
-    for line in metadata_file.read_text(encoding="utf-8").splitlines():
+    try:
+        lines = metadata_file.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return tools
+    for line in lines:
         key, separator, value = line.partition("=")
         if separator and key.endswith("_version"):
             tools[key.removesuffix("_version")] = _known(value)
@@ -124,7 +146,10 @@ def build_manifest(
             "exit_code": exit_code,
             "message": _known(failure_message) or f"benchmark runner exited with code {exit_code}",
         }
-    dependencies = {"tools": _tool_versions(metadata_file), "python_packages": {}}
+    dependencies = {
+        "tools": _tool_versions(metadata_file, benchmark),
+        "python_packages": {},
+    }
 
     return {
         "schema": SCHEMA,

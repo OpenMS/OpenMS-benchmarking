@@ -1813,6 +1813,11 @@ jobs:
           OPENMS_BIN: ${{ steps.extract.outputs.prefix }}/usr/bin
           ENGINES_DIR: ${{ steps.extract.outputs.prefix }}/usr/share/OpenMS/THIRDPARTY
           OPENMS_SHA: nightly-deb-${{ steps.package.outputs.pkg_date }}
+          PROVENANCE_RUNTIME_SOURCE: package
+          PROVENANCE_PACKAGE_FILENAME: ${{ steps.package.outputs.filename }}
+          PROVENANCE_PACKAGE_SHA256: ${{ steps.package.outputs.sha256 }}
+          PROVENANCE_PACKAGE_ARCHIVE_DIR: ${{ steps.archive.outputs.dir }}
+          PROVENANCE_PACKAGE_DATE: ${{ steps.package.outputs.pkg_date }}
           RESULTS_DIR: ${{ github.workspace }}/nightly-deb-probe-results/smoke
         run: |
           # OPENMS_DATA_PATH is exported ONLY if the runtime probe proved it

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import jsonschema
 
@@ -60,6 +61,9 @@ class ProvenanceTest(unittest.TestCase):
         self.assertIsNone(manifest["dataset"]["revision"])
         self.assertIsNone(manifest["benchmark"]["parameters"]["optional"])
         self.assertEqual(manifest["dataset"]["files"][0]["sha256"], "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d")
+        self.assertIsNone(
+            manifest["environment"]["dependencies"]["tools"]["FileConverter"]
+        )
 
     def test_failure_is_explicit(self):
         manifest = self.manifest(status="failure", exit_code=7)
@@ -88,6 +92,29 @@ class ProvenanceTest(unittest.TestCase):
         self.assertIsNone(manifest["dataset"]["id"])
         self.assertIsNone(manifest["sources"]["openms"]["commit"])
         self.assertIsNone(manifest["dataset"]["files"][0]["sha256"])
+
+    def test_unreadable_dataset_file_keeps_known_metadata(self):
+        with mock.patch.object(Path, "open", side_effect=PermissionError("denied")):
+            files = provenance._dataset_files([f"spectra={self.dataset}"])
+        self.assertEqual(files[0]["file"], self.dataset.name)
+        self.assertEqual(files[0]["bytes"], len(b"fixture"))
+        self.assertIsNone(files[0]["sha256"])
+
+    def test_expected_tools_remain_when_metadata_is_missing(self):
+        tools = provenance._tool_versions(None, "openswath_dia")
+        self.assertEqual(tools, {"openswath": None})
+
+        metadata = self.root / "meta.txt"
+        metadata.write_text("openswath_version=3.4.1\n", encoding="utf-8")
+        self.assertEqual(
+            provenance._tool_versions(metadata, "openswath_dia"),
+            {"openswath": "3.4.1"},
+        )
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError("denied")):
+            self.assertEqual(
+                provenance._tool_versions(metadata, "openswath_dia"),
+                {"openswath": None},
+            )
 
 
 if __name__ == "__main__":
