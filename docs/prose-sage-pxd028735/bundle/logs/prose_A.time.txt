@@ -1,0 +1,23 @@
+	Command being timed: "/home/nej1gotnochill/openms-pr9975/build/bin/ProSE -in /home/nej1gotnochill/prose-sage-pxd028735/data/LFQ_Orbitrap_DDA_Condition_A_Sample_Alpha_01.mzML -database /home/nej1gotnochill/prose-sage-pxd028735/data/entrapment_hye_soce.fasta -out_idxml /home/nej1gotnochill/prose-sage-pxd028735/results/prose_A/ProSE_A.idXML -Search:enzyme Trypsin -Search:peptide:enzyme_specificity full -Search:peptide:min_size 7 -Search:peptide:max_size 50 -Search:peptide:missed_cleavages 2 -Search:peptide:min_mass 500 -Search:peptide:max_mass 5000 -Search:precursor:mass_tolerance_lower 10 -Search:precursor:mass_tolerance_upper 10 -Search:precursor:mass_tolerance_unit ppm -Search:precursor:min_charge 2 -Search:precursor:max_charge 4 -Search:precursor:isotope_error_min -1 -Search:precursor:isotope_error_max 2 -Search:fragment:mass_tolerance 0.02 -Search:fragment:mass_tolerance_unit Da -Search:fragment:min_mz 150 -Search:fragment:max_mz 2000 -Search:fragment:min_ion_index 2 -Search:fragment:max_charge 3 -Search:fragment:deisotope true -Search:fragment:min_matched_ions 4 -Search:modifications:fixed Carbamidomethyl (C) -Search:modifications:variable Oxidation (M) Acetyl (Protein N-term) -Search:modifications:variable_max_per_peptide 2 -Search:report:top_hits 1 -Search:decoys generate -Search:FDR:PSM 0.01 -Search:FDR:protein 0.01 -threads 4"
+	User time (seconds): 500.82
+	System time (seconds): 30.57
+	Percent of CPU this job got: 317%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:47.23
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 5636512
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 135
+	Minor (reclaiming a frame) page faults: 2941507
+	Voluntary context switches: 5947
+	Involuntary context switches: 2831
+	Swaps: 0
+	File system inputs: 379144
+	File system outputs: 244472
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
