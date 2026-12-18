@@ -24,7 +24,8 @@ name: Pages
 # neither is excluded. The same relative path may legitimately appear in both;
 # identical copies are collapsed to one, while differing bytes at the same path
 # fail the build instead of one copy silently winning. main's tools/ is copied
-# as before.
+# as before. Assembly lives in benchmark/assemble_results.py so this workflow
+# and local dashboard generation share exactly one implementation.
 #
 # Deployment uses the official Actions/Deploy pattern with an artifact
 # (not a gh-pages branch) so no force-pushes or extra branches are needed.
@@ -90,100 +91,11 @@ jobs:
       # branch's generated runs for both families, and main's tool-reference
       # JSONs. Both run sources are kept, so no history is discarded.
       - name: Assemble combined results tree
-        env:
-          DATA_DIR: benchmark-data
-          HISTORY_DIR: benchmark/results
-          OUT_DIR: site-results
         run: |
-          set -euo pipefail
-          DATA_DIR="${DATA_DIR:-benchmark-data}"
-          HISTORY_DIR="${HISTORY_DIR:-benchmark/results}"
-          OUT_DIR="${OUT_DIR:-site-results}"
-
-          for d in openms openswath_dia/openms; do
-            if [ ! -d "$DATA_DIR/$d" ]; then
-              echo "::error::$DATA_DIR/$d is missing: branch 'benchmark-results' must contain generated results at $d/"
-              exit 1
-            fi
-          done
-          if [ ! -d "$HISTORY_DIR/tools" ]; then
-            echo "::error::$HISTORY_DIR/tools is missing; the local tool-reference JSONs must stay on main"
-            exit 1
-          fi
-
-          rm -rf "$OUT_DIR"
-          mkdir -p "$OUT_DIR/openms" "$OUT_DIR/openswath_dia/openms" "$OUT_DIR/tools"
-
-          history_total=0
-          generated_total=0
-          duplicates_identical=0
-          generated_smoke=0
-          generated_openswath=0
-
-          # place copies one result to its family-relative destination. A path
-          # already placed is accepted only when the bytes are identical (both
-          # sources can hold the same run); different contents fail the build,
-          # so one copy can never silently replace the other.
-          place() {
-            src="$1"
-            rel="$2"
-            dst="$OUT_DIR/$rel"
-            if [ -e "$dst" ]; then
-              if cmp -s "$src" "$dst"; then
-                duplicates_identical=$((duplicates_identical + 1))
-                echo "duplicate result with identical contents at $rel; keeping one copy"
-                return 0
-              fi
-              echo "::error::conflicting result at $rel: $src differs from the copy already assembled; refusing to publish a report that would silently pick one"
-              return 1
-            fi
-            mkdir -p "$(dirname "$dst")"
-            cp -p "$src" "$dst"
-            return 0
-          }
-
-          # copy_family copies every JSON of one source tree, keeping the family
-          # prefix so both sources land at the same relative layout.
-          copy_family() {
-            family="$1"
-            source_dir="$2"
-            [ -d "$source_dir" ] || return 0
-            while IFS= read -r -d '' file; do
-              place "$file" "$family/${file#"$source_dir"/}" || exit 1
-            done < <(find "$source_dir" -type f -name '*.json' -print0)
-          }
-
-          for family in openms openswath_dia/openms; do
-            history_dir="$HISTORY_DIR/$family"
-            generated_dir="$DATA_DIR/$family"
-            if [ -d "$history_dir" ]; then
-              history_count="$(find "$history_dir" -type f -name '*.json' | wc -l | tr -d ' ')"
-            else
-              history_count=0
-              echo "$history_dir holds no historical results on main; $family keeps the data branch's runs only"
-            fi
-            generated_count="$(find "$generated_dir" -type f -name '*.json' | wc -l | tr -d ' ')"
-            case "$family" in
-              openms) generated_smoke="$generated_count" ;;
-              openswath_dia/openms) generated_openswath="$generated_count" ;;
-            esac
-            echo "source counts for $family: main history=$history_count, benchmark-results=$generated_count"
-            history_total=$((history_total + history_count))
-            generated_total=$((generated_total + generated_count))
-            copy_family "$family" "$history_dir"
-            copy_family "$family" "$generated_dir"
-          done
-
-          cp -a "$HISTORY_DIR/tools/." "$OUT_DIR/tools/"
-
-          smoke="$(find "$OUT_DIR/openms" -maxdepth 1 -name 'smoke-*.json' | wc -l | tr -d ' ')"
-          openswath="$(find "$OUT_DIR/openswath_dia/openms" -maxdepth 1 -name 'openswath_dia-*.json' | wc -l | tr -d ' ')"
-          if [ "$generated_smoke" -eq 0 ] || [ "$generated_openswath" -eq 0 ]; then
-            echo "::error::branch 'benchmark-results' holds no usable history (smoke=$generated_smoke, openswath=$generated_openswath); refusing to publish an empty report"
-            exit 1
-          fi
-          echo "assembled $smoke smoke run(s), $openswath openswath run(s), $(find "$OUT_DIR/tools" -name '*.json' | wc -l | tr -d ' ') tool reference(s)"
-          echo "sources: main history=$history_total file(s), benchmark-results=$generated_total file(s), identical duplicate(s) collapsed=$duplicates_identical"
+          python benchmark/assemble_results.py \
+            --history-dir benchmark/results \
+            --generated-dir benchmark-data \
+            --out-dir site-results
 
       - name: Generate site (pinned reference view + optional latest view)
         run: |
