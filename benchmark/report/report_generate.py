@@ -896,7 +896,7 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
             cells = "".join(
                 f"<td class='num'>{esc(_fmt_metric(mk, v))}</td>" for v in vals
             )
-            if all(isinstance(v, (int, float)) for v in vals if v is not None):
+            if all(_is_numeric_value(v) for v in vals if v is not None):
                 cells += f"<td class='num'>{html.escape(fmt_delta(vals[-1], vals[0], True))}</td>"
             trows += f"<tr><td>{esc(mk)}</td>{cells}</tr>"
         # Build tool metadata display
@@ -934,7 +934,7 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
         rows = ""
         for key in shared:
             cur_v, base_v = cur_c.get(key), base_c.get(key)
-            numeric = isinstance(cur_v, (int, float)) or isinstance(base_v, (int, float))
+            numeric = _is_numeric_value(cur_v) or _is_numeric_value(base_v)
             delta_cell = html.escape(fmt_delta(cur_v, base_v, numeric))
             rows += (
                 f"<tr><td class='mono'>{esc(key)}</td>"
