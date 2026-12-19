@@ -232,7 +232,9 @@ def load_external_submissions(external_dir):
         try:
             with open(path, encoding="utf-8") as handle:
                 data = json.load(handle)
-        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+            if not isinstance(data, dict):
+                raise ValueError("submission JSON is not an object")
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError, ValueError):
             records.append(
                 {
                     "filename": name,
