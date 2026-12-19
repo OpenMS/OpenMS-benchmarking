@@ -163,9 +163,16 @@ jobs:
               echo "$history_dir holds no historical results on main; $family keeps the data branch's runs only"
             fi
             generated_count="$(find "$generated_dir" -type f -name '*.json' | wc -l | tr -d ' ')"
+            # The gate below must count the result files the renderer consumes,
+            # not every JSON: a stray notes.json or manifest must not mask an
+            # empty run history.
             case "$family" in
-              openms) generated_smoke="$generated_count" ;;
-              openswath_dia/openms) generated_openswath="$generated_count" ;;
+              openms)
+                generated_smoke="$(find "$generated_dir" -maxdepth 1 -name 'smoke-*.json' | wc -l | tr -d ' ')"
+                ;;
+              openswath_dia/openms)
+                generated_openswath="$(find "$generated_dir" -maxdepth 1 -name 'openswath_dia-*.json' | wc -l | tr -d ' ')"
+                ;;
             esac
             echo "source counts for $family: main history=$history_count, benchmark-results=$generated_count"
             history_total=$((history_total + history_count))
