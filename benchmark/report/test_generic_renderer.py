@@ -913,6 +913,77 @@ def test_pick_baseline_unknown_ancestry_falls_back():
         report_generate._GH_API_DISABLED = old_disabled
 
 
+def test_pick_baseline_requires_matching_dataset():
+    """A run of the same benchmark but a different dataset is never a baseline,
+    even when it is the newest run."""
+    pxd = _mk_run("openswath_dia", "ref-pxd", "a" * 40, "2026-11-01T00:00:00Z")
+    pxd["identity"]["dataset"] = "PXD028735 (HYE mixed-species)"
+    bsa_old = _mk_run("openswath_dia", "old-bsa", "b" * 40, "2026-10-01T00:00:00Z")
+    bsa_old["identity"]["dataset"] = "BSA1 (BSA digest)"
+    bsa_cur = _mk_run("openswath_dia", "cur-bsa", "c" * 40, "2026-11-02T00:00:00Z")
+    bsa_cur["identity"]["dataset"] = "BSA1 (BSA digest)"
+    # the cross-dataset run is newer, but only the same-dataset run is eligible
+    assert pick_baseline(bsa_cur, [bsa_old, pxd], use_sha_ancestry=False) is bsa_old
+    assert pick_baseline(bsa_cur, [pxd], use_sha_ancestry=False) is None
+    print("  PASS: baseline selection requires a matching dataset")
+
+
+def test_pick_baseline_unknown_dataset_never_matches():
+    """Missing or 'unknown' dataset labels are no information, not a match."""
+    unknown = _mk_run("smoke", "u1", "a" * 40, "2026-09-01T00:00:00Z")
+    unknown["identity"]["dataset"] = "unknown"
+    current = _mk_run("smoke", "c1", "b" * 40, "2026-09-02T00:00:00Z")
+    assert pick_baseline(current, [unknown], use_sha_ancestry=False) is None
+    # an unknown current dataset cannot be matched either, even against unknown
+    current["identity"]["dataset"] = "unknown"
+    assert pick_baseline(current, [unknown], use_sha_ancestry=False) is None
+    # a missing dataset key reads as 'unknown' through _dataset()
+    del unknown["identity"]["dataset"]
+    assert pick_baseline(current, [unknown], use_sha_ancestry=False) is None
+    print("  PASS: unknown dataset identity never selects a baseline")
+
+
+def test_render_no_comparable_baseline_for_dataset():
+    """Two same-benchmark runs from different datasets render an explicit
+    no-comparable-baseline note instead of a comparison; an explicitly chosen
+    cross-dataset baseline is rendered with a dataset warning."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "openswath_dia", "openms"), exist_ok=True)
+        ref = _mk_run("openswath_dia", "ref-pxd", "a" * 40, "2026-11-01T00:00:00Z")
+        ref["identity"]["dataset"] = "PXD028735 (HYE mixed-species)"
+        cur = _mk_run("openswath_dia", "cur-bsa", "b" * 40, "2026-11-02T00:00:00Z")
+        cur["identity"]["dataset"] = "BSA1 (BSA digest)"
+        for run in (ref, cur):
+            with open(os.path.join(tmpdir, run["_file"]), "w", encoding="utf-8") as fh:
+                json.dump(run, fh)
+
+        runs, tools = load_results(tmpdir)
+        current = runs[-1]
+        assert pick_baseline(current, runs, use_sha_ancestry=False) is None
+
+        out_path = os.path.join(tmpdir, "report.html")
+        import datetime as _dt
+        render(current, None, runs, tools, out_path,
+               _dt.datetime(2026, 11, 3, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as fh:
+            html = fh.read()
+        assert "No comparable baseline" in html
+        assert "current vs previous run" not in html
+        assert "BSA1 (BSA digest)" in html
+        assert "PXD028735 (HYE mixed-species)" in html
+
+        # an explicit --baseline may still cross datasets, but must say so
+        render(current, runs[0], runs, tools, out_path,
+               _dt.datetime(2026, 11, 3, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as fh:
+            html = fh.read()
+        assert "Dataset differs between the two runs" in html
+        print("  PASS: cross-dataset runs render no comparable baseline")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def test_normalize_openswath_to_v2():
     """normalize openswath maps a raw v1 result into valid v2, preserving identity,
     stage metrics, correctness and verdict."""
@@ -1908,6 +1979,9 @@ def main():
         test_pick_baseline_prefers_ancestor_sha,
         test_pick_baseline_falls_back_to_timestamp_when_no_ancestor,
         test_pick_baseline_unknown_ancestry_falls_back,
+        test_pick_baseline_requires_matching_dataset,
+        test_pick_baseline_unknown_dataset_never_matches,
+        test_render_no_comparable_baseline_for_dataset,
         test_normalize_openswath_baseline_comparison,
         test_normalize_openswath_missing_correctness_defaults,
         test_normalize_openswath_missing_or_empty_stages,
