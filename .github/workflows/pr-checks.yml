@@ -76,3 +76,4 @@ jobs:
           bash tests/test_dispatch_step.sh
           bash tests/test_pages_assembly.sh
           bash tests/test_persist_step.sh
+          bash tests/test_prepare_pxd028735_soce_sha.sh
