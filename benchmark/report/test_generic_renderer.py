@@ -1881,6 +1881,64 @@ def test_string_metric_values_are_html_escaped():
         shutil.rmtree(tmpdir)
 
 
+def test_render_tool_versions_card():
+    """Issue #66: recorded tool_versions render as their own card, with sorted
+    and escaped keys/values, and no card when the field is missing or empty."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"))
+        path = os.path.join(tmpdir, "smoke", "openms", "smoke-1.json")
+        v2 = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "fixture",
+                         "software": {"name": "OpenMS", "version": "abc123"}},
+            "run": {"run_id": "1", "run_at": "2026-12-01T00:00:00Z", "cache": "warm"},
+            "performance": {"stages": []},
+            "metrics": {"verdict": "pass"},
+            "tool_versions": {
+                "OpenSwathWorkflow_version": "3.4.0",
+                "CometAdapter_version": "CometAdapter <2024> & co",
+            },
+        }
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(v2, f)
+
+        out_path = os.path.join(tmpdir, "report.html")
+        import datetime as _dt
+
+        def render_doc():
+            openms_runs, tool_results = load_results(tmpdir)
+            render(openms_runs[0], None, openms_runs, tool_results, out_path,
+                   _dt.datetime(2026, 12, 1, tzinfo=_dt.timezone.utc))
+            with open(out_path, encoding="utf-8") as f:
+                return f.read()
+
+        doc = render_doc()
+        start = doc.find("<h2>Tool versions</h2>")
+        assert start != -1, "Tool versions card missing"
+        end = doc.find('<div class="card">', start)
+        card = doc[start:] if end == -1 else doc[start:end]
+        assert "<td class='mono'>CometAdapter_version</td>" in card
+        assert "<td class='num'>CometAdapter &lt;2024&gt; &amp; co</td>" in card
+        assert "OpenSwathWorkflow_version" in card
+        assert card.index("CometAdapter_version") < card.index("OpenSwathWorkflow_version"), \
+            "tool version keys not sorted"
+        assert "CometAdapter <2024>" not in card, "raw tool version not escaped"
+
+        # no card when the field is missing or empty
+        v2.pop("tool_versions")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(v2, f)
+        assert "Tool versions" not in render_doc(), "card rendered without tool_versions"
+        v2["tool_versions"] = {}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(v2, f)
+        assert "Tool versions" not in render_doc(), "card rendered for empty tool_versions"
+        print("  PASS: render tool versions card")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def main():
     print("Running generic renderer tests...\n")
     tests = [
@@ -1929,6 +1987,7 @@ def main():
         test_openswath_library_metrics_reach_trends,
         test_normalize_openswath_null_correctness_is_not_fatal,
         test_string_metric_values_are_html_escaped,
+        test_render_tool_versions_card,
     ]
     passed = 0
     failed = 0
