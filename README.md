@@ -371,12 +371,10 @@ Testing
 --------
 
 ```bash
-python3 benchmark/report/test_v2_schema.py         # currently 5 tests:
-                                                   # v1 -> v2 promotion, result layout loading
-python3 benchmark/report/test_generic_renderer.py  # currently 19 tests: rendering all
-                                                   # benchmark types, dynamic stage/metric
-                                                   # discovery, regression detection,
-                                                   # OpenSwath normalization end-to-end
+python3 benchmark/report/test_v2_schema.py         # v1 -> v2 promotion, result layout loading
+python3 benchmark/report/test_generic_renderer.py  # rendering all benchmark types, dynamic
+                                                   # stage/metric discovery, regression
+                                                   # detection, OpenSwath normalization end-to-end
 ```
 
 Repository structure
