@@ -131,6 +131,8 @@ SCHEMA = SCHEMA_V2  # default output schema
 def fmt_seconds(s):
     """123.0 -> '2m 03s'; 4581 -> '1h 16m 21s'."""
     s = float(s)
+    if s < 10:
+        return f"{s:.1f}s"
     total = int(round(s))
     h, rem = divmod(total, 3600)
     m, sec = divmod(rem, 60)
@@ -138,9 +140,7 @@ def fmt_seconds(s):
         return f"{h}h {m:02d}m {sec:02d}s"
     if m:
         return f"{m}m {sec:02d}s"
-    if s < 10:
-        return f"{s:.1f}s"
-    return f"{s:.0f}s"
+    return f"{sec}s"
 
 
 def fmt_bytes(b):
