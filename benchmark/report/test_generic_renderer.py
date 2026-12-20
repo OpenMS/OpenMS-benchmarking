@@ -556,6 +556,79 @@ def test_smoke_comparison_shows_stage_data():
         shutil.rmtree(tmpdir)
 
 
+def test_boolean_metrics_render_categorical_deltas():
+    """bool metrics are categorical in the comparison and reference tables."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "openswath_dia", "openms"), exist_ok=True)
+        base = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "openswath_dia", "dataset": "test", "software": {"version": "old"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {"stages": []},
+            "correctness": {"features_match": True, "qc_flag": True},
+            "metrics": {"verdict": "pass", "library_coverage": 0.5},
+        }
+        current = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "openswath_dia", "dataset": "test", "software": {"version": "new"}},
+            "run": {"run_id": "2", "run_at": "2026-08-02", "cache": "warm"},
+            "performance": {"stages": []},
+            "correctness": {"features_match": False, "qc_flag": True},
+            "metrics": {"verdict": "pass", "library_coverage": 0.75},
+        }
+        with open(os.path.join(tmpdir, "openswath_dia", "openms", "openswath_dia-1.json"), "w") as f:
+            json.dump(base, f)
+        with open(os.path.join(tmpdir, "openswath_dia", "openms", "openswath_dia-2.json"), "w") as f:
+            json.dump(current, f)
+
+        openms_runs, _ = load_results(tmpdir)
+        cur = openms_runs[-1]
+        bl = openms_runs[0]
+        tool_results = [
+            {"_file": "tools/a.json", "tool": {"name": "ProteoBench", "version": "1"},
+             "identity": {"dataset": "test"}, "run": {"run_id": "a"},
+             "metrics": {"features_match": True, "score": 1.0}},
+            {"_file": "tools/b.json", "tool": {"name": "ProteoBench", "version": "1"},
+             "identity": {"dataset": "test"}, "run": {"run_id": "b"},
+             "metrics": {"features_match": False, "score": 3.0}},
+        ]
+
+        out_path = os.path.join(tmpdir, "report.html")
+        import datetime as _dt
+        render(cur, bl, openms_runs, tool_results, out_path, _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+
+        # Comparison: a changed bool is a categorical transition, not a
+        # numeric delta (-1.0 (-100.0%)), while a real number keeps its delta.
+        cmp_start = html_content.index("<h2>Comparison")
+        cmp_html = html_content[cmp_start:html_content.index('<div class="card">', cmp_start)]
+        m = re.search(r"<tr><td class='mono'>correctness\.features_match</td>(.*?)</tr>",
+                      cmp_html, re.S)
+        assert m, "features_match comparison row not found"
+        assert "yes" in m.group(1) and "no" in m.group(1)
+        assert "→" in m.group(1)
+        assert "-1.0" not in m.group(1) and "-100.0%" not in m.group(1)
+        m = re.search(r"<tr><td class='mono'>correctness\.qc_flag</td>(.*?)</tr>",
+                      cmp_html, re.S)
+        assert m and "same" in m.group(1), "unchanged bool should render as 'same'"
+        m = re.search(r"<tr><td class='mono'>library_coverage</td>(.*?)</tr>",
+                      cmp_html, re.S)
+        assert m and "+50.0%" in m.group(1), "numeric metric lost its numeric delta"
+
+        # Reference results: bool rows get no numeric delta cell, numbers do.
+        m = re.search(r"<tr><td>features_match</td>(.*?)</tr>", html_content, re.S)
+        assert m, "features_match reference row not found"
+        assert "-1.0" not in m.group(1) and "-100.0%" not in m.group(1)
+        assert "→" not in m.group(1)
+        m = re.search(r"<tr><td>score</td>(.*?)</tr>", html_content, re.S)
+        assert m and "+2.0" in m.group(1), "numeric reference metric lost its numeric delta"
+        print("  PASS: bool metrics render categorical deltas")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def test_stage_regression_detection():
     """Stage pass->fail regression should be detected."""
     tmpdir = tempfile.mkdtemp()
@@ -1956,6 +2029,7 @@ def main():
         test_flat_compare_includes_stage_and_build,
         test_flat_compare_empty_sections,
         test_smoke_comparison_shows_stage_data,
+        test_boolean_metrics_render_categorical_deltas,
         test_stage_regression_detection,
         test_proteobench_no_spurious_stage_keys,
         test_normalize_openswath_to_v2,
