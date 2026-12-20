@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recover_nightly_results as rnr  # noqa: E402
 
 BENCH_ID = "42333314804"
+NEW_BENCH_ID = "50000000000"
 MIN_RUN_AT = rnr.parse_run_at(rnr.DEFAULT_MIN_RUN_AT)
 
 
@@ -65,6 +66,14 @@ def payload(
             "stages": [],
         },
         "metrics": {"verdict": "pass"},
+    }
+
+
+def provenance_payload(bench_id: str, benchmark: str) -> dict:
+    return {
+        "schema": rnr.PROVENANCE_SCHEMA,
+        "benchmark": {"id": benchmark},
+        "run": {"id": bench_id, "status": "success"},
     }
 
 
@@ -191,6 +200,28 @@ class ValidationTest(unittest.TestCase):
         path = self._write(data, name="smoke-11111111111.json")
         with self.assertRaises(rnr.RecoveryError):
             rnr.validate_result(path, BENCH_ID, "smoke", MIN_RUN_AT)
+
+    def test_validates_provenance_identity(self) -> None:
+        path = self._write(
+            provenance_payload(BENCH_ID, "smoke"), name="provenance-smoke.json"
+        )
+        rnr.validate_provenance(path, BENCH_ID, "smoke")
+        cases = {
+            "schema": lambda data: data.__setitem__("schema", "wrong"),
+            "benchmark": lambda data: data["benchmark"].__setitem__("id", "other"),
+            "benchmark_shape": lambda data: data.__setitem__("benchmark", []),
+            "run_id": lambda data: data["run"].__setitem__("id", "999"),
+            "run_shape": lambda data: data.__setitem__("run", []),
+            "status": lambda data: data["run"].__setitem__("status", "failure"),
+        }
+        for label, mutate in cases.items():
+            with self.subTest(label=label):
+                data = provenance_payload(BENCH_ID, "smoke")
+                mutate(data)
+                with self.assertRaises(rnr.RecoveryError):
+                    rnr.validate_provenance(
+                        self._write(data, name=f"{label}.json"), BENCH_ID, "smoke"
+                    )
 
 
 class DownloadArtifactTest(unittest.TestCase):
@@ -340,6 +371,7 @@ class RecoveryFlowTest(unittest.TestCase):
         self.staging = self.tmp / "staging"
         # Per-benchmark package override, used by the package-pair tests below.
         self.package_overrides: dict[str, object] = {}
+        self.provenance_mode = "none"
 
         self._patches = [
             mock.patch.object(rnr, "list_artifacts", side_effect=self._artifacts),
@@ -372,19 +404,31 @@ class RecoveryFlowTest(unittest.TestCase):
             json.dumps(payload(run_id, benchmark, package=self.package_overrides.get(benchmark, _DEFAULT))),
             encoding="utf-8",
         )
+        write_manifest = self.provenance_mode in ("both", "mismatch")
+        if self.provenance_mode == "smoke-only":
+            write_manifest = benchmark == "smoke"
+        if write_manifest:
+            manifest_name, _manifest_dir = rnr.PROVENANCE_FILES[benchmark]
+            manifest_run_id = run_id
+            if self.provenance_mode == "mismatch" and benchmark == "openswath_dia":
+                manifest_run_id = "999"
+            (dest / manifest_name).write_text(
+                json.dumps(provenance_payload(manifest_run_id, benchmark)),
+                encoding="utf-8",
+            )
         # Decoy that must be ignored by discovery.
         (dest / "tools").mkdir(exist_ok=True)
         (dest / "tools" / f"smoke-{run_id}.json").write_text("{}", encoding="utf-8")
         return dest
 
-    def _args(self, *extra: str) -> list[str]:
+    def _args(self, *extra: str, run_id: str = BENCH_ID) -> list[str]:
         return [
             "--repo-dir",
             str(self.repo),
             "--staging-dir",
             str(self.staging),
             "--runs",
-            BENCH_ID,
+            run_id,
             *extra,
         ]
 
@@ -416,6 +460,38 @@ class RecoveryFlowTest(unittest.TestCase):
         self.assertFalse(
             (staged / "openswath_dia" / "openms" / f"openswath_dia-{BENCH_ID}.json").exists()
         )
+
+    def test_new_format_run_commits_results_and_manifests_atomically(self) -> None:
+        self.provenance_mode = "both"
+        git(self.repo, "switch", "-q", "benchmark-results")
+        self.assertEqual(rnr.main(self._args("--apply", run_id=NEW_BENCH_ID)), 0)
+        expected = (
+            f"openms/smoke-{NEW_BENCH_ID}.json",
+            f"openswath_dia/openms/openswath_dia-{NEW_BENCH_ID}.json",
+            f"provenance/smoke/{NEW_BENCH_ID}.json",
+            f"provenance/openswath_dia/{NEW_BENCH_ID}.json",
+        )
+        for rel in expected:
+            self.assertTrue((self.repo / rel).is_file(), rel)
+        committed = {
+            line
+            for line in git(self.repo, "show", "--format=", "--name-only", "HEAD").splitlines()
+            if line
+        }
+        self.assertEqual(committed, set(expected))
+
+    def test_rejects_single_missing_provenance_manifest(self) -> None:
+        self.provenance_mode = "smoke-only"
+        self._assert_pair_rejected()
+
+    def test_rejects_mismatched_provenance(self) -> None:
+        self.provenance_mode = "mismatch"
+        self._assert_pair_rejected()
+
+    def test_unrecognized_run_cannot_use_legacy_two_file_contract(self) -> None:
+        self.assertEqual(rnr.main(self._args(run_id=NEW_BENCH_ID)), 1)
+        staged = self.staging / "validated"
+        self.assertFalse((staged / "openms" / f"smoke-{NEW_BENCH_ID}.json").exists())
 
     def test_rejects_mismatched_package_pair(self) -> None:
         self.package_overrides["openswath_dia"] = dict(_DEFAULT_PACKAGE, sha256="1" * 64)
@@ -637,6 +713,17 @@ class CliValidationTest(unittest.TestCase):
         self.assertIn("nope", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
         git_call.assert_not_called()
+
+    def test_invalid_run_ids_are_usage_errors(self) -> None:
+        for value in ("abc", "0", "-1", "1.5", "1,,2", "9" * 19, ""):
+            with self.subTest(value=value):
+                stderr = io.StringIO()
+                with mock.patch.object(rnr, "git") as git_call:
+                    with contextlib.redirect_stderr(stderr):
+                        result = rnr.main(["--runs", value])
+                self.assertEqual(result, 2)
+                self.assertIn("invalid --runs", stderr.getvalue())
+                git_call.assert_not_called()
 
     def test_duplicate_run_ids_fail_before_artifact_discovery(self) -> None:
         stderr = io.StringIO()

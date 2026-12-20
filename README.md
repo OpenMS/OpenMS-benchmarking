@@ -206,8 +206,8 @@ but is outside the renderer's result discovery paths.
 
 Recover a nightly run whose persistence failed with
 `benchmark/recover_nightly_results.py`: it is dry-run by default and never
-pushes. The data branch holds only result JSONs, so it has no copy of the
-script: keep the code checkout on `main` and give the script a separate
+pushes. The data branch holds only generated run data, so it has no copy of
+the script: keep the code checkout on `main` and give the script a separate
 worktree of `benchmark-results` through `--repo-dir`.
 
 ```bash
@@ -218,6 +218,11 @@ git worktree add ../openms-benchmarking-data -b benchmark-results origin/benchma
 
 # Dry run: validates and stages, writes and commits nothing.
 python benchmark/recover_nightly_results.py --repo-dir ../openms-benchmarking-data
+
+# Recover a specific newer benchmark workflow run.
+python benchmark/recover_nightly_results.py \
+  --repo-dir ../openms-benchmarking-data \
+  --runs <benchmark-run-id>
 
 # Import: one commit per benchmark run, no push.
 python benchmark/recover_nightly_results.py --repo-dir ../openms-benchmarking-data --apply
@@ -236,9 +241,14 @@ must also carry the same package identity (`identity.runtime.package`:
 `filename`, `sha256`, `archive_dir`, `date`, each a non-empty string) - the
 same contract the nightly workflow enforces before staging - so a
 mixed-package or pair missing the required package identity is refused rather than imported.
+For provenance-enabled runs, recovery also requires both manifests, validates
+their schema, benchmark ID, run ID and success status, and commits all four
+files atomically. The five historical runs built into the command are explicitly
+recognized as pre-provenance legacy pairs; any other run must contain both
+manifests, and a single missing manifest always fails.
 Re-running the same selection is safe: runs already present byte-identically
 are reported as already present and skipped, a partially present or differing
-pair fails closed, and a failure partway through restores the checkout so the command can
+file set fails closed, and a failure partway through restores the checkout so the command can
 simply be run again. The preflight fetch bounds, but does not eliminate, the
 race with a branch moving during the download: `main` is protected, so no
 concurrent run can add a result file there, and all writes target the data

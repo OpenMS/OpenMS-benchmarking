@@ -12,8 +12,9 @@ retained (90 days by default), so the validated JSONs can be re-imported.
 What this tool does
 -------------------
 1. resolves each nested benchmark run's unexpired artifacts through ``gh``;
-2. downloads and extracts the smoke and OpenSwath result JSONs, refusing ZIP
-   members that are absolute, contain ``..``, or are symlinks;
+2. downloads and extracts the smoke and OpenSwath result JSONs plus provenance
+   manifests, refusing ZIP members that are absolute, contain ``..``, or are
+   symlinks;
 3. validates every JSON: object shape, schema ``openms-benchmarking/report/v2``,
    ``run.run_id`` equal to the benchmark run ID, filename suffix equal to that
    ID, ``identity.runtime.runtime_source == "package"``, ``identity.benchmark``
@@ -23,15 +24,20 @@ What this tool does
    four non-empty-string fields (``filename``, ``sha256``, ``archive_dir``,
    ``date``) enforced by the nightly persistence guard, so a mixed-package
    pair can never be imported;
+3c. validates both ``openms-benchmarking/provenance/v1`` manifests and requires
+   their benchmark IDs, run IDs and success status to match. The five known
+   pre-provenance recovery runs are the only explicitly accepted legacy pairs;
+   one missing manifest always fails;
 4. refreshes ``origin/main`` and ``origin/<data branch>`` first and refuses to
    import unless both resolve (never checks a ref that may be stale);
 5. refuses a destination whose historical result already exists on ``main``
    under ``benchmark/results/``, and on the data branch accepts only a complete,
-   byte-identical pair - so a partially completed import can be re-run: finished
-   runs are reported as already present and skipped;
+   byte-identical file set - so a partially completed import can be re-run:
+   finished runs are reported as already present and skipped;
 6. in dry-run mode (the default) only stages the files and prints a summary.
 
-With ``--apply`` it writes the two files per run into the current checkout of
+With ``--apply`` it writes four files per provenance-enabled run (or two for an
+explicitly recognized legacy run) into the current checkout of
 ``benchmark-results`` and commits them, one commit per benchmark run. It never
 pushes, never creates branches, never dispatches workflows, never changes
 repository settings or branch protection. A failure partway through restores
@@ -80,6 +86,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 SCHEMA = "openms-benchmarking/report/v2"
+PROVENANCE_SCHEMA = "openms-benchmarking/provenance/v1"
 DEFAULT_REPO = "OpenMS/OpenMS-benchmarking"
 DEFAULT_BRANCH = "benchmark-results"
 DEFAULT_MIN_RUN_AT = "2026-11-06T03:21:53Z"
@@ -93,11 +100,27 @@ NIGHTLY_BY_BENCH = {
     "42748636332": 40,
     "42951989482": 41,
 }
+LEGACY_RUNS_WITHOUT_PROVENANCE = frozenset(
+    {
+        "42333314804",
+        "42442257487",
+        "42549513104",
+        "42748636332",
+        "42951989482",
+    }
+)
 
 BENCHMARKS = (
     ("smoke", "benchmark-results", "smoke-", "openms"),
     ("openswath_dia", "benchmark-openswath", "openswath_dia-", "openswath_dia/openms"),
 )
+PROVENANCE_FILES = {
+    "smoke": ("provenance-smoke.json", "provenance/smoke"),
+    "openswath_dia": (
+        "provenance-openswath_dia.json",
+        "provenance/openswath_dia",
+    ),
+}
 
 # Where the same run lives on ``main``: before the storage split, generated
 # results were committed under the results tree, so the data branch's
@@ -117,7 +140,7 @@ class RecoveryError(RuntimeError):
 
 @dataclasses.dataclass
 class Validated:
-    """One benchmark run's validated result pair."""
+    """One benchmark run's validated result and provenance file set."""
 
     bench_id: str
     nightly: int | None
@@ -270,6 +293,21 @@ def find_result_json(root: Path, file_prefix: str) -> Path:
     return matches[0]
 
 
+def find_provenance_json(root: Path, filename: str) -> Path | None:
+    """Return one exact provenance filename, or ``None`` when it is absent."""
+    matches = [
+        path
+        for path in sorted(root.rglob(filename))
+        if "tools" not in path.parts and "reference" not in path.parts
+    ]
+    if len(matches) > 1:
+        raise RecoveryError(
+            f"expected at most one {filename!r} under {root}, found {len(matches)}: "
+            f"{[str(match.relative_to(root)) for match in matches]}"
+        )
+    return matches[0] if matches else None
+
+
 # ---------------------------------------------------------------------------
 # validation
 # ---------------------------------------------------------------------------
@@ -294,6 +332,21 @@ def parse_nightly(value: str) -> set[int]:
         return {int(token) for token in tokens}
     except ValueError:
         raise ValueError(f"invalid --nightly value: {value!r}") from None
+
+
+def parse_run_ids(value: str) -> list[str]:
+    """Parse positive, bounded numeric GitHub Actions run IDs."""
+    tokens = [token.strip() for token in value.split(",")]
+    if not value.strip() or not all(tokens):
+        raise ValueError(f"invalid --runs value: {value!r}")
+    invalid = [
+        token
+        for token in tokens
+        if not re.fullmatch(r"[1-9][0-9]{0,17}", token)
+    ]
+    if invalid:
+        raise ValueError(f"invalid --runs value(s): {invalid}")
+    return tokens
 
 
 def validate_result(
@@ -335,6 +388,41 @@ def validate_result(
             f"{path.name}: run.run_at {run_at_raw} is not newer than the last persisted run ({min_run_at.isoformat()})"
         )
     return run_at
+
+
+def validate_provenance(path: Path, bench_id: str, benchmark: str) -> None:
+    """Validate a manifest against the nightly persistence identity contract."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RecoveryError(f"{path.name}: not valid provenance JSON ({exc})") from exc
+    if not isinstance(data, dict):
+        raise RecoveryError(f"{path.name}: provenance JSON is not an object")
+    if data.get("schema") != PROVENANCE_SCHEMA:
+        raise RecoveryError(
+            f"{path.name}: provenance schema is {data.get('schema')!r}, "
+            f"expected {PROVENANCE_SCHEMA!r}"
+        )
+    manifest_benchmark = data.get("benchmark")
+    if not isinstance(manifest_benchmark, dict):
+        raise RecoveryError(f"{path.name}: provenance benchmark is not an object")
+    if manifest_benchmark.get("id") != benchmark:
+        raise RecoveryError(
+            f"{path.name}: provenance benchmark id is "
+            f"{manifest_benchmark.get('id')!r}, expected {benchmark!r}"
+        )
+    run = data.get("run")
+    if not isinstance(run, dict):
+        raise RecoveryError(f"{path.name}: provenance run is not an object")
+    if str(run.get("id")) != bench_id:
+        raise RecoveryError(
+            f"{path.name}: provenance run id is {run.get('id')!r}, "
+            f"expected {bench_id!r}"
+        )
+    if run.get("status") != "success":
+        raise RecoveryError(
+            f"{path.name}: provenance status is {run.get('status')!r}, expected 'success'"
+        )
 
 
 REQUIRED_PACKAGE_FIELDS = ("filename", "sha256", "archive_dir", "date")
@@ -480,9 +568,9 @@ def ensure_on_remote_base(repo_dir: Path, remote_ref: str) -> None:
 
 
 def destination_state(repo_dir: Path, item: Validated) -> str:
-    """``"import"`` if the pair is absent, ``"already-imported"`` if identical.
+    """``"import"`` if the file set is absent, ``"already-imported"`` if identical.
 
-    Any other shape (only one file, or different bytes) fails closed, so a
+    Any other shape (missing files, or different bytes) fails closed, so a
     resumed import can never rewrite or half-complete an existing run.
     """
     present = {rel for rel in item.files if (repo_dir / rel).exists()}
@@ -492,7 +580,7 @@ def destination_state(repo_dir: Path, item: Validated) -> str:
     if missing:
         raise RecoveryError(
             f"benchmark run {item.bench_id} is only partially present on the data branch "
-            f"(missing {missing}); refusing to complete a foreign partial pair"
+            f"(missing {missing}); refusing to complete a foreign partial file set"
         )
     for rel, src in sorted(item.files.items()):
         if (repo_dir / rel).read_bytes() != Path(src).read_bytes():
@@ -530,6 +618,7 @@ def collect(
         files: dict[str, Path] = {}
         run_ats: list[datetime] = []
         result_paths: dict[str, Path] = {}
+        provenance_paths: dict[str, Path] = {}
         dest_dirs: dict[str, str] = {}
         for benchmark, _prefix, file_prefix, dest_dir in BENCHMARKS:
             extracted = download_artifact(repo, bench_id, artifacts[benchmark], workdir)
@@ -537,14 +626,38 @@ def collect(
             run_ats.append(validate_result(result, bench_id, benchmark, min_run_at))
             result_paths[benchmark] = result
             dest_dirs[benchmark] = dest_dir
+            manifest_name, _manifest_dir = PROVENANCE_FILES[benchmark]
+            manifest = find_provenance_json(extracted, manifest_name)
+            if manifest is not None:
+                provenance_paths[benchmark] = manifest
         # Both arms must describe one package before anything is staged: a mixed
         # or incomplete pair must never leave a half-staged file behind.
         validate_package_pair(result_paths["smoke"], result_paths["openswath_dia"], bench_id)
+        present_manifests = set(provenance_paths)
+        expected_manifests = set(PROVENANCE_FILES)
+        if present_manifests != expected_manifests:
+            missing = sorted(expected_manifests - present_manifests)
+            if present_manifests or bench_id not in LEGACY_RUNS_WITHOUT_PROVENANCE:
+                raise RecoveryError(
+                    f"benchmark run {bench_id} has an incomplete provenance set "
+                    f"(missing {missing}); only recognized legacy runs may omit both manifests"
+                )
+            print(f"      legacy artifacts: run {bench_id} predates provenance manifests")
+        else:
+            for benchmark, manifest in provenance_paths.items():
+                validate_provenance(manifest, bench_id, benchmark)
         for benchmark, result in result_paths.items():
             rel = f"{dest_dirs[benchmark]}/{result.name}"
             target = staging / "validated" / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(result, target)
+            files[rel] = target
+        for benchmark, manifest in provenance_paths.items():
+            _manifest_name, manifest_dir = PROVENANCE_FILES[benchmark]
+            rel = f"{manifest_dir}/{bench_id}.json"
+            target = staging / "validated" / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(manifest, target)
             files[rel] = target
         # Both arms come from the same benchmark run; keep the newest stamp.
         run_at = max(run_ats)
@@ -557,6 +670,8 @@ def collect(
         print(
             f"      openswath -> {files[f'openswath_dia/openms/openswath_dia-{bench_id}.json']}"
         )
+        if provenance_paths:
+            print(f"      provenance -> {len(provenance_paths)} manifest(s)")
         validated.append(
             Validated(
                 bench_id=bench_id,
@@ -570,7 +685,7 @@ def collect(
 
 
 def import_run(repo_dir: Path, branch: str, item: Validated) -> None:
-    """Copy one run's pair into the checkout and commit exactly those files.
+    """Copy one run's file set into the checkout and commit exactly those files.
 
     On any failure the copies and the staged paths are removed again, leaving
     the checkout exactly as it was found so a re-run can resume cleanly.
@@ -586,11 +701,17 @@ def import_run(repo_dir: Path, branch: str, item: Validated) -> None:
         staged = sorted(staged_paths(repo_dir))
         if staged != rel_paths:
             raise RecoveryError(
-                f"staged paths are not exactly the two result files for run {item.bench_id}: {staged}"
+                f"staged paths are not exactly the {len(rel_paths)} recovered files "
+                f"for run {item.bench_id}: {staged}"
             )
         subject = f"Recover package-mode benchmark results (benchmark run {item.bench_id})"
+        source_run = (
+            f"Nightly run #{item.nightly}"
+            if item.nightly is not None
+            else f"Benchmark run {item.bench_id}"
+        )
         body = (
-            f"Nightly run #{item.nightly} failed to persist this pair while results "
+            f"{source_run} failed to persist this run while results "
             f"still targeted protected main. Imported from the retained benchmark "
             f"artifact; contents unmodified."
         )
@@ -600,7 +721,10 @@ def import_run(repo_dir: Path, branch: str, item: Validated) -> None:
         for rel in rel_paths:
             (repo_dir / rel).unlink(missing_ok=True)
         raise
-    print(f"      committed 2 file(s) for benchmark run {item.bench_id} on {branch}")
+    print(
+        f"      committed {len(rel_paths)} file(s) for benchmark run "
+        f"{item.bench_id} on {branch}"
+    )
 
 
 def main(argv=None) -> int:
@@ -615,7 +739,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--runs",
         default=",".join(NIGHTLY_BY_BENCH),
-        help="comma-separated nested benchmark run IDs (default: all known)",
+        help="comma-separated benchmark run IDs (default: known legacy recovery runs)",
     )
     parser.add_argument(
         "--nightly",
@@ -655,18 +779,17 @@ def main(argv=None) -> int:
             print(f"ERROR: no known benchmark run for nightly {missing}", file=sys.stderr)
             return 2
     else:
-        bench_ids = [token.strip() for token in args.runs.split(",") if token.strip()]
+        try:
+            bench_ids = parse_run_ids(args.runs)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
     duplicates = sorted({
         bench_id for bench_id in bench_ids
         if bench_ids.count(bench_id) > 1
     })
     if duplicates:
         print(f"ERROR: duplicate benchmark run id(s): {duplicates}", file=sys.stderr)
-        return 2
-
-    unknown = [b for b in bench_ids if b not in NIGHTLY_BY_BENCH]
-    if unknown:
-        print(f"ERROR: unknown benchmark run id(s): {unknown}", file=sys.stderr)
         return 2
 
     current_branch = git(repo_dir, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -707,7 +830,7 @@ def main(argv=None) -> int:
     print(f"   branch:  {args.branch}{'' if args.apply else ' (dry run; nothing is written or committed)'}")
 
     # Classify every run before writing anything: main collisions are always
-    # fatal, and on the data branch only an identical existing pair is skipped.
+    # fatal, and on the data branch only an identical existing file set is skipped.
     states: dict[str, str] = {}
     try:
         validated = collect(args.repo, bench_ids, staging, min_run_at)
@@ -723,7 +846,10 @@ def main(argv=None) -> int:
         return 1
 
     print()
-    print(f"validated {len(validated)} run(s); all JSONs passed schema/run-id/package/time checks")
+    print(
+        f"validated {len(validated)} run(s); all results and available provenance "
+        "passed schema/run-id/package/time checks"
+    )
     for item in validated:
         nightly = f"#{item.nightly}" if item.nightly is not None else "?"
         print(
