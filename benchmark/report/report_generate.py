@@ -879,6 +879,19 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
           <table><tbody>{mrows}</tbody></table>
         </div></div>"""
 
+    # ----- tool versions (optional) ----------------------------------------
+    tool_versions = current.get("tool_versions", {})
+    tool_versions_section = ""
+    if tool_versions:
+        tvrows = "".join(
+            f"<tr><td class='mono'>{esc(k)}</td><td class='num'>{esc(str(v))}</td></tr>"
+            for k, v in sorted(tool_versions.items())
+        )
+        tool_versions_section = f"""
+        <div class="card"><h2>Tool versions</h2><div class="inner">
+          <table><tbody>{tvrows}</tbody></table>
+        </div></div>"""
+
     # ----- tool / reference results (dynamic) ------------------------------
     tool_section = ""
     if tool_results:
@@ -1028,6 +1041,7 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
 {stages_section}
 {correctness_section}
 {metrics_section}
+{tool_versions_section}
 {tool_section}
 {comp_section}
 {trends_section}
