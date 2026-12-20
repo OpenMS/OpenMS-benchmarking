@@ -1002,11 +1002,18 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
             # Only required stages count as regressions. An optional stage that
             # flips pass -> skipped/fail is expected (e.g. run_smoke_benchmark.sh
             # records percolator as skipped when the small fixture produces too
-            # few PSMs) and must not be reported.  A stage is treated as required
+            # few PSMs) and must not be reported. A stage is treated as required
             # here only when both runs mark it required; a change in the required
             # flag itself is not what this status card is reporting.
-            cur_required = {s.get("name"): bool(s.get("required")) for s in _stages(current)}
-            base_required = {s.get("name"): bool(s.get("required")) for s in _stages(baseline)}
+            #
+            # A stage with no `required` key is treated as required (fail-closed).
+            # Legacy v1 results promoted to v2 do not carry the flag, and
+            # defaulting unflagged stages to optional would silently hide
+            # regressions on them. Only an explicit `required: false` from a
+            # runner (as benchmark/run_smoke_benchmark.sh writes for percolator)
+            # opts a stage out of regression counting.
+            cur_required = {s.get("name"): s.get("required", True) for s in _stages(current)}
+            base_required = {s.get("name"): s.get("required", True) for s in _stages(baseline)}
             regressed = []
             for key in shared:
                 if key.startswith("stage.") and key.endswith(".status"):

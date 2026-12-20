@@ -681,6 +681,134 @@ def test_optional_stage_skip_is_not_regression():
         shutil.rmtree(tmpdir)
 
 
+def test_unflagged_stages_still_detect_regression():
+    """Flagless legacy data: a stage with no `required` key defaults to required.
+
+    benchmark/results/ carries 48 v1-legacy result JSONs that were promoted to
+    v2 without the `required` key being synthesised on the stages. Defaulting
+    unflagged stages to optional would silently hide pass -> fail flips on all
+    of them. The renderer defaults unflagged stages to required (fail-closed),
+    so legacy-vs-legacy and legacy-vs-current comparisons stay detectable
+    unless a runner explicitly writes `required: false`.
+    """
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        base = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "old"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "wall_time_s": 5.0, "status": "pass"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        current = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "new"}},
+            "run": {"run_id": "2", "run_at": "2026-08-02", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "wall_time_s": 5.0, "status": "fail"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(base, f)
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-2.json"), "w") as f:
+            json.dump(current, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        cur = openms_runs[-1]
+        bl = openms_runs[0]
+
+        import datetime as _dt
+        out_path = os.path.join(tmpdir, "report.html")
+        render(cur, bl, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+        assert "Regression detected:" in html_content, (
+            "Flagless stage pass -> fail must still be reported as a regression; "
+            "the fail-closed default treats missing `required` as required.")
+        assert "stage.comet.status" in html_content, (
+            "The regressed stage key must appear in the Status card.")
+        print("  PASS: flagless stage regression still detected (fail-closed default)")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_explicit_optional_overrides_flagless_baseline():
+    """A runner writing `required: false` on the current side opts the stage out.
+
+    Baseline has no `required` key (legacy); the current run marks the stage
+    `required: false`. The stage's pass -> skipped flip must not count as a
+    regression because at least one side is explicitly not required. This is
+    the mixed-vintage case that lets new runners phase in the flag without
+    needing a migration of stored baselines.
+    """
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        base = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "old"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "wall_time_s": 1.0, "status": "pass"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        current = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "new"}},
+            "run": {"run_id": "2", "run_at": "2026-08-02", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "required": False, "wall_time_s": 0.0,
+                     "status": "skipped",
+                     "reason": "optional stage failed (exit 1); fixture too small for this stage"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(base, f)
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-2.json"), "w") as f:
+            json.dump(current, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        cur = openms_runs[-1]
+        bl = openms_runs[0]
+
+        import datetime as _dt
+        out_path = os.path.join(tmpdir, "report.html")
+        render(cur, bl, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+        assert "No regression detected" in html_content, (
+            "Explicit `required: false` on the current side must suppress the "
+            "regression even when the baseline is flagless.")
+        assert "Regression detected:" not in html_content, (
+            "Explicit `required: false` on the current side must not surface "
+            "as 'Regression detected:' in the Status card.")
+        print("  PASS: explicit required: false overrides a flagless baseline")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def test_proteobench_no_spurious_stage_keys():
     """ProteoBench comparison should not invent stage/build keys."""
     tmpdir = tempfile.mkdtemp()
@@ -1964,6 +2092,8 @@ def main():
         test_smoke_comparison_shows_stage_data,
         test_stage_regression_detection,
         test_optional_stage_skip_is_not_regression,
+        test_unflagged_stages_still_detect_regression,
+        test_explicit_optional_overrides_flagless_baseline,
         test_proteobench_no_spurious_stage_keys,
         test_normalize_openswath_to_v2,
         test_normalize_openswath_rejects_nonfinite,
