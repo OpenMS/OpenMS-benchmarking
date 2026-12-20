@@ -27,8 +27,9 @@
 #   [runs]             space-separated run letters, default "A B"
 #
 # Integrity: each downloaded file is verified against a pinned byte size and
-# (for the mzML runs) a pinned sha256; any mismatch aborts before any
-# benchmark can consume the inputs. Determinism: the FASTA generator is
+# a pinned sha256, and the S. cellulosum FASTA from the OpenMS checkout
+# against its pinned sha256; any mismatch aborts before any benchmark can
+# consume the inputs. Determinism: the FASTA generator is
 # order-deterministic and downloads are content-pinned.
 set -euo pipefail
 
@@ -54,12 +55,23 @@ RUN_SIZE_B=484687461
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 not found" >&2; exit 2; }
 command -v curl >/dev/null 2>&1 || { echo "ERROR: curl not found" >&2; exit 2; }
 command -v gunzip >/dev/null 2>&1 || { echo "ERROR: gunzip not found" >&2; exit 2; }
+command -v sha256sum >/dev/null 2>&1 || { echo "ERROR: sha256sum not found" >&2; exit 2; }
 
 SOCE_PATH="${OPENMS_ROOT}/${SOCE}"
 [[ -f "${SOCE_PATH}" ]] || {
   echo "ERROR: missing S. cellulosum FASTA: ${SOCE_PATH}" >&2
   echo "       (expected in the OpenMS checkout at the pinned commit)" >&2
   exit 2
+}
+# The SoCe FASTA comes from the OpenMS checkout, not a pinned download, so
+# check it here: PROVENANCE.txt records SOCE_SHA256 as the hash of the file
+# the entrapment FASTA is built from.
+SOCE_ACTUAL_SHA256=$(sha256sum "${SOCE_PATH}" | cut -d' ' -f1)
+[[ "${SOCE_ACTUAL_SHA256}" == "${SOCE_SHA256}" ]] || {
+  echo "ERROR: S. cellulosum FASTA sha256 mismatch: ${SOCE_PATH}" >&2
+  echo "       expected ${SOCE_SHA256}" >&2
+  echo "       actual   ${SOCE_ACTUAL_SHA256}" >&2
+  exit 3
 }
 
 mkdir -p "${OUT_DIR}"
