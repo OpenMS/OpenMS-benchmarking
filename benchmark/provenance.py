@@ -109,9 +109,11 @@ def _dataset_files(values: list[str]) -> list[dict]:
 
 def _tool_versions(metadata_file: Path | None, benchmark: str) -> dict[str, str | None]:
     tools = {name: None for name in EXPECTED_TOOLS.get(benchmark, ())}
-    if metadata_file is None or not metadata_file.is_file():
+    if metadata_file is None:
         return tools
     try:
+        if not metadata_file.is_file():
+            return tools
         lines = metadata_file.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
         return tools

@@ -686,6 +686,12 @@ class RecoveryFlowTest(unittest.TestCase):
 
 
 class CliValidationTest(unittest.TestCase):
+    def test_all_built_in_runs_use_the_legacy_contract(self) -> None:
+        self.assertEqual(
+            set(rnr.NIGHTLY_BY_BENCH),
+            set(rnr.LEGACY_RUNS_WITHOUT_PROVENANCE),
+        )
+
     def test_valid_nightly_values_parse(self) -> None:
         self.assertEqual(rnr.parse_nightly("37, 38"), {37, 38})
 

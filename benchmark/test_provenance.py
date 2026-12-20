@@ -115,6 +115,11 @@ class ProvenanceTest(unittest.TestCase):
                 provenance._tool_versions(metadata, "openswath_dia"),
                 {"openswath": None},
             )
+        with mock.patch.object(Path, "is_file", side_effect=PermissionError("denied")):
+            self.assertEqual(
+                provenance._tool_versions(metadata, "openswath_dia"),
+                {"openswath": None},
+            )
 
 
 if __name__ == "__main__":
