@@ -98,14 +98,18 @@ check missing "reports the missing FASTA" "$(grep -q 'missing S. cellulosum FAST
 # a copy of the script whose pinned hash is the fake FASTA's.
 make_case match "$FAKE"
 FAKE_SHA="$(sha256sum "$TMP/match/openms/$SOCE_REL" | cut -d' ' -f1)"
-sed -E "s/^SOCE_SHA256=\"[0-9a-f]{64}\"$/SOCE_SHA256=\"$FAKE_SHA\"/" "$SCRIPT" \
-  > "$TMP/prepare_matching.sh"
-if ! grep -q "^SOCE_SHA256=\"$FAKE_SHA\"$" "$TMP/prepare_matching.sh"; then
-  echo "ERROR: could not repin SOCE_SHA256 in the script copy" >&2
+# The copy lives outside benchmark/, so HERE is pointed back at it as well.
+# Both edits go through one sed writing to a new file (no `sed -i`, whose
+# syntax differs between GNU and BSD/macOS sed).
+sed -E \
+  -e "s/^SOCE_SHA256=\"[0-9a-f]{64}\"$/SOCE_SHA256=\"$FAKE_SHA\"/" \
+  -e "s#^HERE=.*#HERE=\"$BENCH_DIR/benchmark\"#" \
+  "$SCRIPT" > "$TMP/prepare_matching.sh"
+if ! grep -q "^SOCE_SHA256=\"$FAKE_SHA\"$" "$TMP/prepare_matching.sh" \
+   || ! grep -qF "HERE=\"$BENCH_DIR/benchmark\"" "$TMP/prepare_matching.sh"; then
+  echo "ERROR: could not repin SOCE_SHA256 / HERE in the script copy" >&2
   exit 2
 fi
-# The copy lives outside benchmark/; point HERE-relative paths back at it.
-sed -i "s#^HERE=.*#HERE=\"$BENCH_DIR/benchmark\"#" "$TMP/prepare_matching.sh"
 run_case match "$TMP/prepare_matching.sh"
 check match "passes the check" "$(! grep -q 'sha256 mismatch' "$TMP/match/stderr"; echo $?)"
 check match "goes on to the first download" "$([[ -s "$TMP/match/curl_calls" ]]; echo $?)"
