@@ -43,6 +43,8 @@ BSA3_SHA256="b70c24e0130cdf46620715a4fcebd5fc5f23ff68d2943127edecebdc22b6e58c"
 ECOLI="${OPENMS_ROOT}/share/OpenMS/examples/TOPPAS/data/Identification/target_decoy_Ecoli_K12_TaxID_83333.proteomes.fasta"
 FILEMERGER="${BUILD_BIN}/FileMerger"
 
+command -v sha256sum >/dev/null 2>&1 || { echo "ERROR: sha256sum not found" >&2; exit 2; }
+
 missing=()
 for f in "${P02769}" "${ECOLI}" "${FILEMERGER}" \
          "${OPENMS_ROOT}/share/OpenMS/examples/BSA/BSA1.mzML" \
@@ -62,7 +64,12 @@ fi
 # mismatch.
 verify_sha256() { # verify_sha256 <path> <expected-sha256>
   local actual
-  actual=$(sha256sum "$1" | cut -d' ' -f1)
+  # A hashing failure is not a mismatch: stop with its own message (exit 2).
+  # (This runs in an `||` list, where `set -e` is off, so check explicitly.)
+  actual=$(sha256sum "$1" | cut -d' ' -f1) && [[ -n "${actual}" ]] || {
+    echo "ERROR: could not compute sha256 of $1" >&2
+    exit 2
+  }
   [[ "${actual}" == "$2" ]] || {
     echo "ERROR: sha256 mismatch: $1" >&2
     echo "       expected $2" >&2

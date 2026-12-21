@@ -147,6 +147,42 @@ check single "reports exactly one mismatch" "$([[ $(grep -c 'sha256 mismatch' "$
 check single "names the changed file" "$(grep -q 'sha256 mismatch: .*BSA2.mzML' "$TMP/single/stderr"; echo $?)"
 check single "does not run FileMerger" "$([[ ! -s "$TMP/single/merger_calls" ]]; echo $?)"
 
+# 5. No sha256sum at all: a clear dependency error (exit 2), not four
+# "mismatches". PATH holds only dirname, the one tool the script needs before
+# the check, and bash is started by absolute path.
+make_case nosha
+mkdir -p "$TMP/nosha/emptybin"
+ln -s "$(command -v dirname)" "$TMP/nosha/emptybin/dirname"
+set +e
+PATH="$TMP/nosha/emptybin" MERGER_CALLS="$TMP/nosha/merger_calls" \
+  "$BASH" "$SCRIPT" "$TMP/nosha/openms" "$TMP/bin" "$TMP/nosha/out" \
+  > "$TMP/nosha/stdout" 2> "$TMP/nosha/stderr"
+rc=$?
+set -e
+check nosha "exits 2" "$([[ $rc -eq 2 ]]; echo $?)"
+check nosha "reports sha256sum not found" "$(grep -q 'sha256sum not found' "$TMP/nosha/stderr"; echo $?)"
+check nosha "does not report a mismatch" "$(! grep -q 'sha256 mismatch' "$TMP/nosha/stderr"; echo $?)"
+check nosha "does not run FileMerger" "$([[ ! -s "$TMP/nosha/merger_calls" ]]; echo $?)"
+check nosha "creates no output directory" "$([[ ! -e "$TMP/nosha/out" ]]; echo $?)"
+
+# 6. sha256sum exists but fails: also exit 2 with its own message, not a
+# mismatch.
+make_case hashfail
+mkdir -p "$TMP/hashfail/bin"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/hashfail/bin/sha256sum"
+chmod +x "$TMP/hashfail/bin/sha256sum"
+set +e
+PATH="$TMP/hashfail/bin:$PATH" MERGER_CALLS="$TMP/hashfail/merger_calls" \
+  bash "$SCRIPT" "$TMP/hashfail/openms" "$TMP/bin" "$TMP/hashfail/out" \
+  > "$TMP/hashfail/stdout" 2> "$TMP/hashfail/stderr"
+rc=$?
+set -e
+check hashfail "exits 2" "$([[ $rc -eq 2 ]]; echo $?)"
+check hashfail "reports the hashing failure" "$(grep -q 'could not compute sha256' "$TMP/hashfail/stderr"; echo $?)"
+check hashfail "does not report a mismatch" "$(! grep -q 'sha256 mismatch' "$TMP/hashfail/stderr"; echo $?)"
+check hashfail "does not run FileMerger" "$([[ ! -s "$TMP/hashfail/merger_calls" ]]; echo $?)"
+check hashfail "creates no output directory" "$([[ ! -e "$TMP/hashfail/out" ]]; echo $?)"
+
 total=$((passed + failed))
 echo
 echo "== summary =="
