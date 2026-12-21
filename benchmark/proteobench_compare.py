@@ -216,6 +216,21 @@ def flatten_n_metrics(data, n):
 # Loading
 # ---------------------------------------------------------------------------
 
+def _malformed_submission(name):
+    """Return the UNKNOWN record used for any unreadable submission file."""
+    return {
+        "filename": name,
+        "intermediate_hash": None,
+        "status": UNKNOWN,
+        "failed_criteria": ["malformed_json"],
+        "software": None,
+        "software_version": None,
+        "search_engine": None,
+        "search_engine_version": None,
+        "metrics": {},
+    }
+
+
 def load_external_submissions(external_dir):
     """Load every vendored submission JSON.
 
@@ -233,19 +248,12 @@ def load_external_submissions(external_dir):
             with open(path, encoding="utf-8") as handle:
                 data = json.load(handle)
         except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-            records.append(
-                {
-                    "filename": name,
-                    "intermediate_hash": None,
-                    "status": UNKNOWN,
-                    "failed_criteria": ["malformed_json"],
-                    "software": None,
-                    "software_version": None,
-                    "search_engine": None,
-                    "search_engine_version": None,
-                    "metrics": {},
-                }
-            )
+            records.append(_malformed_submission(name))
+            continue
+        # Valid JSON that is not an object (e.g. [] or null) has no fields to
+        # read; treat it like any other malformed submission instead of raising.
+        if not isinstance(data, dict):
+            records.append(_malformed_submission(name))
             continue
         recorded = data.get("intermediate_hash")
         if not isinstance(recorded, str) or recorded != stem:
