@@ -122,8 +122,21 @@ fetch "${HYE_URL}" "${OUT_DIR}/ProteoBenchFASTA_MixedSpecies_HYE.fasta" \
   "${HYE_SIZE}" "${HYE_SHA256}"
 
 # 2. selected mzML runs (download .gz, verify, decompress; keep the .gz)
-declare -A RUN_SHA=( [A]=${RUN_SHA_A} [B]=${RUN_SHA_B} )
-declare -A RUN_SIZE=( [A]=${RUN_SIZE_A} [B]=${RUN_SIZE_B} )
+# run_sha / run_size <run> : the run's pinned sha256 / byte size. Functions
+# with `case`, not `declare -A`: macOS ships Bash 3.2, which has no
+# associative arrays (#77). The loop below accepts only A and B.
+run_sha() {
+  case "$1" in
+    A) echo "${RUN_SHA_A}" ;;
+    B) echo "${RUN_SHA_B}" ;;
+  esac
+}
+run_size() {
+  case "$1" in
+    A) echo "${RUN_SIZE_A}" ;;
+    B) echo "${RUN_SIZE_B}" ;;
+  esac
+}
 for R in ${RUNS}; do
   case "${R}" in
     A|B) : ;;
@@ -131,7 +144,7 @@ for R in ${RUNS}; do
   esac
   GZ="LFQ_Orbitrap_DDA_Condition_${R}_Sample_Alpha_01.mzML.gz"
   MZML="${GZ%.gz}"
-  fetch "${BASE_URL}/${GZ}" "${OUT_DIR}/${GZ}" "${RUN_SIZE[${R}]}" "${RUN_SHA[${R}]}"
+  fetch "${BASE_URL}/${GZ}" "${OUT_DIR}/${GZ}" "$(run_size "${R}")" "$(run_sha "${R}")"
   if [[ ! -f "${OUT_DIR}/${MZML}" ]] || [[ "${OUT_DIR}/${GZ}" -nt "${OUT_DIR}/${MZML}" ]]; then
     echo "  [gunzip] ${MZML}"
     gunzip -kc "${OUT_DIR}/${GZ}" > "${OUT_DIR}/${MZML}"
@@ -206,8 +219,8 @@ done
   for R in ${RUNS}; do
     GZ="LFQ_Orbitrap_DDA_Condition_${R}_Sample_Alpha_01.mzML.gz"
     echo "run_${R}_url=${BASE_URL}/${GZ}"
-    echo "run_${R}_sha256=${RUN_SHA[${R}]}"
-    echo "run_${R}_size=${RUN_SIZE[${R}]}"
+    echo "run_${R}_sha256=$(run_sha "${R}")"
+    echo "run_${R}_size=$(run_size "${R}")"
   done
   echo "# all files below, sha256:"
   ( cd "${OUT_DIR}" && sha256sum_file ProteoBenchFASTA_MixedSpecies_HYE.fasta "${ENTRAPMENT_FASTA}" \
