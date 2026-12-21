@@ -120,11 +120,18 @@ tests.
 
 ```bash
 SHA=8ab290cc80e1150986b37530ac02dee6d8d6ce58
+failed=0
 for f in src/tests/class_tests/openms/data/OpenSwath_identification_input.TraML \
          src/tests/topp/OpenSwathDecoyGenerator_input.TraML; do
-  cmp <(git -C /path/to/OpenMS show "$SHA:$f") \
-      "./benchmark/fixtures/$(basename "$f")" && echo "$f OK"
+  if cmp <(git -C /path/to/OpenMS show "$SHA:$f") \
+         "./benchmark/fixtures/$(basename "$f")"; then
+    echo "$f OK"
+  else
+    echo "MISMATCH: $f" >&2
+    failed=1
+  fi
 done
+test "$failed" -eq 0
 ```
 
 ```
@@ -163,13 +170,20 @@ Every file above was compared against
 ```bash
 SHA=f1768367fa66f7901b4fa78a9ebece64b2ce9024   # pinned OpenMS commit
 FIXTURES=./benchmark/fixtures                   # this directory
+failed=0
 for f in OpenSwathWorkflow_1_input.TraML OpenSwathWorkflow_1_input.mzML \
          OpenSwathWorkflow_1_input.trafoXML swath_windows.txt \
          OpenSwathWorkflow_1_output.featureXML \
          OpenSwathWorkflow_1_output.chrom.mzML; do
-  cmp <(git -C /path/to/OpenMS show "$SHA:src/tests/topp/$f") \
-      "$FIXTURES/$f" && echo "$f OK"
+  if cmp <(git -C /path/to/OpenMS show "$SHA:src/tests/topp/$f") \
+         "$FIXTURES/$f"; then
+    echo "$f OK"
+  else
+    echo "MISMATCH: $f" >&2
+    failed=1
+  fi
 done
+test "$failed" -eq 0
 ```
 
 Expected `sha256` of the two refreshed reference outputs (the only files whose

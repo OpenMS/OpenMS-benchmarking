@@ -879,6 +879,19 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
           <table><tbody>{mrows}</tbody></table>
         </div></div>"""
 
+    # ----- tool versions (optional) ----------------------------------------
+    tool_versions = current.get("tool_versions", {})
+    tool_versions_section = ""
+    if tool_versions:
+        tvrows = "".join(
+            f"<tr><td class='mono'>{esc(k)}</td><td class='num'>{esc(str(v))}</td></tr>"
+            for k, v in sorted(tool_versions.items())
+        )
+        tool_versions_section = f"""
+        <div class="card"><h2>Tool versions</h2><div class="inner">
+          <table><tbody>{tvrows}</tbody></table>
+        </div></div>"""
+
     # ----- tool / reference results (dynamic) ------------------------------
     tool_section = ""
     if tool_results:
@@ -896,7 +909,7 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
             cells = "".join(
                 f"<td class='num'>{esc(_fmt_metric(mk, v))}</td>" for v in vals
             )
-            if all(isinstance(v, (int, float)) for v in vals if v is not None):
+            if all(_is_numeric_value(v) for v in vals if v is not None):
                 cells += f"<td class='num'>{html.escape(fmt_delta(vals[-1], vals[0], True))}</td>"
             trows += f"<tr><td>{esc(mk)}</td>{cells}</tr>"
         # Build tool metadata display
@@ -934,7 +947,7 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
         rows = ""
         for key in shared:
             cur_v, base_v = cur_c.get(key), base_c.get(key)
-            numeric = isinstance(cur_v, (int, float)) or isinstance(base_v, (int, float))
+            numeric = _is_numeric_value(cur_v) or _is_numeric_value(base_v)
             delta_cell = html.escape(fmt_delta(cur_v, base_v, numeric))
             rows += (
                 f"<tr><td class='mono'>{esc(key)}</td>"
@@ -1028,6 +1041,7 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
 {stages_section}
 {correctness_section}
 {metrics_section}
+{tool_versions_section}
 {tool_section}
 {comp_section}
 {trends_section}
