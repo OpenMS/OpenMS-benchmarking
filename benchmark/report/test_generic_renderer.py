@@ -738,6 +738,14 @@ def test_unflagged_stages_still_detect_regression():
             "the fail-closed default treats missing `required` as required.")
         assert "stage.comet.status" in html_content, (
             "The regressed stage key must appear in the Status card.")
+        # Status card and stage row must agree on how the flagless stage is treated:
+        # the row should say "(required)" so the report cannot label the same comet both
+        # a regression (Status card) and an "(optional)" stage (Stages card) at once.
+        assert "(required)" in html_content, (
+            "Flagless stage must render as (required) in the Stages card so the row "
+            "label matches the Status card's regression accounting.")
+        assert "(optional)" not in html_content, (
+            "A flagless stage must not render as (optional) under the fail-closed default.")
         print("  PASS: flagless stage regression still detected (fail-closed default)")
     finally:
         shutil.rmtree(tmpdir)

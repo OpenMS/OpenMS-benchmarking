@@ -578,7 +578,10 @@ def _stage_rows(stages):
     rows = ""
     for st in stages:
         cls = status_class(st.get("status", ""))
-        req = "required" if st.get("required") else "optional"
+        # Match the fail-closed default used by the Status card's regression check: a stage
+        # with no `required` key is treated as required, so the row label stays consistent
+        # with how a missing-flag pass -> fail flip is reported.
+        req = "required" if st.get("required", True) else "optional"
         reason = st.get("reason") or ""
         reason = f'<span class="dim"> — {html.escape(reason)}</span>' if reason else ""
         rows += (
