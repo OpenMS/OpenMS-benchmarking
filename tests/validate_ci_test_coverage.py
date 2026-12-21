@@ -11,9 +11,20 @@ This script never runs tests. The workflow is parsed with PyYAML. Only
 ``jobs`` is read because YAML 1.1 loads the top level ``on`` key as boolean
 ``True`` rather than the string ``"on"``.
 
+Two list modes serve the same lists to other tools, so a local runner runs
+exactly what CI runs:
+
+    validate_ci_test_coverage.py --list-python
+    validate_ci_test_coverage.py --list-shell
+
+They print one test path per line on stdout and still exit non-zero when the
+workflow and the tracked test files disagree. The full report goes to stderr
+only on a mismatch, so the list stays clean.
+
 Exit codes: 0 = in agreement, 1 = coverage mismatch, 2 = guard could not run.
 """
 
+import contextlib
 import re
 import subprocess
 import sys
@@ -316,7 +327,19 @@ def _report_group(language, expected, configured, exclusions, mismatches, step_n
             print()
 
 
-def main():
+LIST_MODES = {"--list-python": "python", "--list-shell": "shell"}
+USAGE = "usage: validate_ci_test_coverage.py [--list-python | --list-shell]"
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    mode = None
+    if argv:
+        if len(argv) != 1 or argv[0] not in LIST_MODES:
+            print(USAGE, file=sys.stderr)
+            return 2
+        mode = LIST_MODES[argv[0]]
+
     _validate_exclusions(EXCLUDED_TESTS, "EXCLUDED_TESTS")
     _validate_exclusions(EXCLUDED_SHELL_TESTS, "EXCLUDED_SHELL_TESTS")
 
@@ -335,36 +358,52 @@ def main():
         _shell_path_in_scope,
     )
 
-    print("== CI test coverage guard ==")
-    _report_group(
-        "Python",
-        python_expected,
-        python_configured,
-        EXCLUDED_TESTS,
-        python_mismatches,
-        PYTHON_WORKFLOW_STEP,
-    )
-    _report_group(
-        "Shell",
-        shell_expected,
-        shell_configured,
-        EXCLUDED_SHELL_TESTS,
-        shell_mismatches,
-        SHELL_WORKFLOW_STEP,
-    )
-
     problems = sum(len(paths) for paths in python_mismatches.values())
     problems += sum(len(paths) for paths in shell_mismatches.values())
+
+    # In a list mode stdout carries the bare list, so the human report goes to
+    # stderr, and only when there is something to repair.
+    stream = sys.stderr if mode and problems else sys.stdout
+    if mode and not problems:
+        stream = None
+    if stream is not None:
+        with contextlib.redirect_stdout(stream):
+            print("== CI test coverage guard ==")
+            _report_group(
+                "Python",
+                python_expected,
+                python_configured,
+                EXCLUDED_TESTS,
+                python_mismatches,
+                PYTHON_WORKFLOW_STEP,
+            )
+            _report_group(
+                "Shell",
+                shell_expected,
+                shell_configured,
+                EXCLUDED_SHELL_TESTS,
+                shell_mismatches,
+                SHELL_WORKFLOW_STEP,
+            )
+            if problems:
+                print(f"RESULT: FAIL - {problems} problem(s)")
+            else:
+                total = len(python_expected) + len(shell_expected)
+                excluded = len(EXCLUDED_TESTS) + len(EXCLUDED_SHELL_TESTS)
+                print(
+                    f"RESULT: OK - all {total} discovered test file(s) are "
+                    f"accounted for ({excluded} excluded)"
+                )
+
     if problems:
-        print(f"RESULT: FAIL - {problems} problem(s)")
         return 1
 
-    total = len(python_expected) + len(shell_expected)
-    excluded = len(EXCLUDED_TESTS) + len(EXCLUDED_SHELL_TESTS)
-    print(
-        f"RESULT: OK - all {total} discovered test file(s) are "
-        f"accounted for ({excluded} excluded)"
-    )
+    if mode == "python":
+        for path in python_configured:
+            print(path)
+    elif mode == "shell":
+        for path in shell_configured:
+            print(path)
     return 0
 
 

@@ -56,13 +56,16 @@ bash tests/run_pr_checks.sh
 ```
 
 The script runs `bash -n` on every script, `benchmark/validate_definitions.py`,
-the coverage guard, all Python test suites and all shell contract tests. It
-exits non-zero if any check fails and prints a summary.
+all Python test suites and all shell contract tests. It exits non-zero if any
+check fails and prints a summary.
 
-It cannot drift from CI: the coverage guard fails when a tracked test file is
-not listed in the workflow, and the script runs every tracked test file in the
-same scope. The explicit lists in `pr-checks.yml` stay the source of truth for
-CI, so do not remove them.
+It cannot drift from CI, because it does not keep its own list. The test lists
+come from `tests/validate_ci_test_coverage.py`, the guard that compares the
+workflow with the tracked test files, through its `--list-python` and
+`--list-shell` options. So a local run covers exactly the configured CI
+entries: nested suites included, untracked files and documented exclusions
+left out. If the workflow and the tracked tests disagree, the script stops
+before it runs anything.
 
 Needs `python3`, `bash` and `git`. `tests/test_id_validation.sh` and
 `tests/test_dispatch_step.sh` also need `jq`; install it, or expect those two
