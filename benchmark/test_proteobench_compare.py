@@ -181,6 +181,16 @@ class LoadAndValidateTest(unittest.TestCase):
             records2 = pbc.load_external_submissions(tmp)
             self.assertEqual(records, records2)
 
+    def test_valid_non_object_json_is_malformed_unknown(self):
+        for content in ("[]", "null"):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, "e" * 40 + ".json"), "w") as handle:
+                    handle.write(content)
+                records = pbc.load_external_submissions(tmp)
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0]["status"], pbc.UNKNOWN)
+                self.assertEqual(records[0]["failed_criteria"], ["malformed_json"])
+
     def test_records_sorted_by_filename(self):
         with tempfile.TemporaryDirectory() as tmp:
             for stem in ("e" * 40, "a" * 40, "c" * 40):
