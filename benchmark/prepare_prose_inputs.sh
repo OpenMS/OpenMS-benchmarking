@@ -28,7 +28,18 @@ BUILD_BIN="${2:?missing build-bin-dir argument}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_DIR="${3:-${HERE}/generated/prose}"
 
+# Pinned sha256 of the four inputs, taken from OpenMS/OpenMS at
+# e4b9609c95cac0c64b7d991d0c047d5fac2c7a27 (the ProSE workflow default). They
+# are checked before FileMerger runs. Update them only when the OpenMS
+# checkout is moved on purpose, and say so in the commit message.
 P02769="${OPENMS_ROOT}/doc/pyopenms/src/data/P02769.fasta"
+P02769_SHA256="a42fcd8e4290c9e2be37db7cd97ff45180c1643412834830a6216e65eb5a0db3"
+BSA1="${OPENMS_ROOT}/share/OpenMS/examples/BSA/BSA1.mzML"
+BSA1_SHA256="dc9ed61d595328d4ef2f1de47d21f41b83e2eae7c9145e1d9b88e910c8cec2f7"
+BSA2="${OPENMS_ROOT}/share/OpenMS/examples/BSA/BSA2.mzML"
+BSA2_SHA256="b1a24b44fa71c0918c0078786b9618e84696334079dd9976fd927fff57c3156f"
+BSA3="${OPENMS_ROOT}/share/OpenMS/examples/BSA/BSA3.mzML"
+BSA3_SHA256="b70c24e0130cdf46620715a4fcebd5fc5f23ff68d2943127edecebdc22b6e58c"
 ECOLI="${OPENMS_ROOT}/share/OpenMS/examples/TOPPAS/data/Identification/target_decoy_Ecoli_K12_TaxID_83333.proteomes.fasta"
 FILEMERGER="${BUILD_BIN}/FileMerger"
 
@@ -43,6 +54,30 @@ if [[ ${#missing[@]} -gt 0 ]]; then
   echo "ERROR: missing expected inputs:" >&2
   printf '  %s\n' "${missing[@]}" >&2
   exit 2
+fi
+
+# Verify the pinned inputs before anything is generated or merged: a changed
+# input would otherwise silently benchmark different bytes than the stored
+# results were produced from. All four are checked so one run reports every
+# mismatch.
+verify_sha256() { # verify_sha256 <path> <expected-sha256>
+  local actual
+  actual=$(sha256sum "$1" | cut -d' ' -f1)
+  [[ "${actual}" == "$2" ]] || {
+    echo "ERROR: sha256 mismatch: $1" >&2
+    echo "       expected $2" >&2
+    echo "       actual   ${actual}" >&2
+    return 1
+  }
+}
+bad=0
+verify_sha256 "${P02769}" "${P02769_SHA256}" || bad=1
+verify_sha256 "${BSA1}" "${BSA1_SHA256}" || bad=1
+verify_sha256 "${BSA2}" "${BSA2_SHA256}" || bad=1
+verify_sha256 "${BSA3}" "${BSA3_SHA256}" || bad=1
+if [[ "${bad}" -ne 0 ]]; then
+  echo "       (inputs must come from the OpenMS checkout pinned in this script)" >&2
+  exit 3
 fi
 
 mkdir -p "${OUT_DIR}"
