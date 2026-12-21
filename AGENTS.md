@@ -49,31 +49,28 @@ short:
 
 ## Checks Before a Pull Request
 
-Run the same checks as `.github/workflows/pr-checks.yml`:
+Run every check that `.github/workflows/pr-checks.yml` runs with one command:
 
 ```bash
-# 1. Shell syntax of every runner and contract test
-for f in benchmark/*.sh tests/*.sh; do bash -n "$f"; done
-
-# 2. Benchmark definitions reference real runners, fixtures and normalizers
-python3 benchmark/validate_definitions.py
-
-# 3. Every tracked test file is listed in CI (fails on a missing entry)
-python3 tests/validate_ci_test_coverage.py
-
-# 4. Python suites - the list is in .github/workflows/pr-checks.yml
-python3 benchmark/test_openswath_metrics.py
-python3 benchmark/test_recover_nightly_results.py
-
-# 5. Shell contract tests
-bash tests/test_persist_step.sh
-bash tests/test_pages_assembly.sh
-bash tests/test_prepare_pxd028735_soce_sha.sh
+bash tests/run_pr_checks.sh
 ```
 
-The full run needs the OpenMS binaries and is not expected locally: the
-benchmark runners themselves (`benchmark/run_*_benchmark.sh`) only run in CI
-or with a local OpenMS build, as described in `README.md`.
+The script runs `bash -n` on every script, `benchmark/validate_definitions.py`,
+the coverage guard, all Python test suites and all shell contract tests. It
+exits non-zero if any check fails and prints a summary.
+
+It cannot drift from CI: the coverage guard fails when a tracked test file is
+not listed in the workflow, and the script runs every tracked test file in the
+same scope. The explicit lists in `pr-checks.yml` stay the source of truth for
+CI, so do not remove them.
+
+Needs `python3`, `bash` and `git`. `tests/test_id_validation.sh` and
+`tests/test_dispatch_step.sh` also need `jq`; install it, or expect those two
+to fail.
+
+The full benchmark run needs the OpenMS binaries and is not expected locally:
+the runners (`benchmark/run_*_benchmark.sh`) only run in CI or with a local
+OpenMS build, as described in `README.md`.
 
 ## Conventions
 

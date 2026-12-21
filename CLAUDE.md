@@ -1,10 +1,8 @@
 # OpenMS Benchmarking
 
-- Validate definitions: `python3 benchmark/validate_definitions.py`
-- Check the CI test coverage list: `python3 tests/validate_ci_test_coverage.py`
-- Test suites and shell contract tests: the lists in
-  `.github/workflows/pr-checks.yml`
-- Shell syntax: `for f in benchmark/*.sh tests/*.sh; do bash -n "$f"; done`
+- Run every PR check, the same set as `.github/workflows/pr-checks.yml`:
+  `bash tests/run_pr_checks.sh`
+- Details of each check: `AGENTS.md` → "Checks Before a Pull Request"
 
 ## AI Policy
 
