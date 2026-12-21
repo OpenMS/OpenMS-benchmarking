@@ -35,6 +35,9 @@ set -euo pipefail
 
 OPENMS_ROOT="${1:?usage: prepare_pxd028735_inputs.sh <openms-checkout> [out-dir] [runs]}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# sha256sum_file and file_size: portable across Linux and macOS (#77).
+# shellcheck source=portable_shell.sh
+source "${HERE}/portable_shell.sh"
 OUT_DIR="${2:-${HERE}/generated/prose-pxd028735}"
 RUNS="${3:-A B}"
 
@@ -55,7 +58,8 @@ RUN_SIZE_B=484687461
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 not found" >&2; exit 2; }
 command -v curl >/dev/null 2>&1 || { echo "ERROR: curl not found" >&2; exit 2; }
 command -v gunzip >/dev/null 2>&1 || { echo "ERROR: gunzip not found" >&2; exit 2; }
-command -v sha256sum >/dev/null 2>&1 || { echo "ERROR: sha256sum not found" >&2; exit 2; }
+command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
+  || { echo "ERROR: neither sha256sum nor shasum found" >&2; exit 2; }
 
 SOCE_PATH="${OPENMS_ROOT}/${SOCE}"
 [[ -f "${SOCE_PATH}" ]] || {
@@ -66,7 +70,7 @@ SOCE_PATH="${OPENMS_ROOT}/${SOCE}"
 # The SoCe FASTA comes from the OpenMS checkout, not a pinned download, so
 # check it here: PROVENANCE.txt records SOCE_SHA256 as the hash of the file
 # the entrapment FASTA is built from.
-SOCE_ACTUAL_SHA256=$(sha256sum "${SOCE_PATH}" | cut -d' ' -f1)
+SOCE_ACTUAL_SHA256=$(sha256sum_file "${SOCE_PATH}" | cut -d' ' -f1)
 [[ "${SOCE_ACTUAL_SHA256}" == "${SOCE_SHA256}" ]] || {
   echo "ERROR: S. cellulosum FASTA sha256 mismatch: ${SOCE_PATH}" >&2
   echo "       expected ${SOCE_SHA256}" >&2
@@ -80,13 +84,13 @@ fetch() { # fetch <url> <out-path> <expected-size> [expected-sha256]
   local url="$1" out="$2" size="$3" sha="${4:-}"
   if [[ -f "${out}" ]]; then
     local have
-    have=$(stat -c%s "${out}")
+    have=$(file_size "${out}")
     if [[ "${have}" == "${size}" && -z "${sha}" ]]; then
       echo "  [cached] $(basename "${out}") (${have} bytes)"
       return 0
     fi
     if [[ "${have}" == "${size}" && -n "${sha}" ]] \
-       && echo "${sha}  ${out}" | sha256sum -c - >/dev/null 2>&1; then
+       && [[ "$(sha256sum_file "${out}" | cut -d' ' -f1)" == "${sha}" ]]; then
       echo "  [cached, verified] $(basename "${out}")"
       return 0
     fi
@@ -96,14 +100,14 @@ fetch() { # fetch <url> <out-path> <expected-size> [expected-sha256]
   echo "  [download] $(basename "${out}") (${size} bytes)"
   curl -sS --retry 3 --retry-delay 5 --fail -o "${out}" "${url}"
   local have
-  have=$(stat -c%s "${out}")
+  have=$(file_size "${out}")
   [[ "${have}" == "${size}" ]] || {
     echo "ERROR: $(basename "${out}"): size ${have} != pinned ${size}" >&2
     rm -f "${out}"
     exit 3
   }
   if [[ -n "${sha}" ]]; then
-    echo "${sha}  ${out}" | sha256sum -c - || {
+    [[ "$(sha256sum_file "${out}" | cut -d' ' -f1)" == "${sha}" ]] || {
       echo "ERROR: $(basename "${out}"): sha256 mismatch" >&2
       rm -f "${out}"
       exit 3
@@ -189,7 +193,7 @@ done
   echo "soce_fasta=${SOCE}"
   echo "soce_fasta_sha256=${SOCE_SHA256}"
   echo "entrapment_fasta=${ENTRAPMENT_FASTA}"
-  echo "entrapment_fasta_sha256=$(sha256sum "${OUT_DIR}/${ENTRAPMENT_FASTA}" | cut -d' ' -f1)"
+  echo "entrapment_fasta_sha256=$(sha256sum_file "${OUT_DIR}/${ENTRAPMENT_FASTA}" | cut -d' ' -f1)"
   echo "entrapment_source_entries=${ENT_SOURCE}"
   echo "entrapment_retained_entries=${ENT_RETAINED}"
   echo "entrapment_excluded_entries=${ENT_EXCLUDED}"
@@ -206,7 +210,7 @@ done
     echo "run_${R}_size=${RUN_SIZE[${R}]}"
   done
   echo "# all files below, sha256:"
-  ( cd "${OUT_DIR}" && sha256sum ProteoBenchFASTA_MixedSpecies_HYE.fasta "${ENTRAPMENT_FASTA}" \
+  ( cd "${OUT_DIR}" && sha256sum_file ProteoBenchFASTA_MixedSpecies_HYE.fasta "${ENTRAPMENT_FASTA}" \
       LFQ_Orbitrap_DDA_Condition_*_Sample_Alpha_01.mzML.gz \
       LFQ_Orbitrap_DDA_Condition_*_Sample_Alpha_01.mzML )
   echo "# search parameters (applied identically to both arms by run_prose_benchmark.sh):"

@@ -15,6 +15,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BENCH_DIR="$(cd "$HERE/.." && pwd)"
 SCRIPT="$BENCH_DIR/benchmark/prepare_pxd028735_inputs.sh"
 SOCE_REL="doc/pyopenms/src/data/18Protein_SoCe_Tr_detergents_trace.fasta"
+# sha256sum_file: sha256sum, or shasum -a 256 where sha256sum is missing (#77).
+# shellcheck source=../benchmark/portable_shell.sh
+source "$BENCH_DIR/benchmark/portable_shell.sh"
 
 if [[ ! -f "$SCRIPT" ]]; then
   echo "ERROR: cannot find $SCRIPT" >&2
@@ -83,7 +86,7 @@ make_case mismatch "$FAKE"
 run_case mismatch "$SCRIPT"
 check mismatch "exits 3" "$([[ $rc -eq 3 ]]; echo $?)"
 check mismatch "reports the sha256 mismatch" "$(grep -q 'sha256 mismatch' "$TMP/mismatch/stderr"; echo $?)"
-check mismatch "prints the actual hash" "$(grep -q "actual   $(sha256sum "$TMP/mismatch/openms/$SOCE_REL" | cut -d' ' -f1)" "$TMP/mismatch/stderr"; echo $?)"
+check mismatch "prints the actual hash" "$(grep -q "actual   $(sha256sum_file "$TMP/mismatch/openms/$SOCE_REL" | cut -d' ' -f1)" "$TMP/mismatch/stderr"; echo $?)"
 check mismatch "downloads nothing" "$([[ ! -s "$TMP/mismatch/curl_calls" ]]; echo $?)"
 check mismatch "creates no output directory" "$([[ ! -e "$TMP/mismatch/out" ]]; echo $?)"
 
@@ -97,7 +100,7 @@ check missing "reports the missing FASTA" "$(grep -q 'missing S. cellulosum FAST
 # first download. The real FASTA is not available offline, so this case runs
 # a copy of the script whose pinned hash is the fake FASTA's.
 make_case match "$FAKE"
-FAKE_SHA="$(sha256sum "$TMP/match/openms/$SOCE_REL" | cut -d' ' -f1)"
+FAKE_SHA="$(sha256sum_file "$TMP/match/openms/$SOCE_REL" | cut -d' ' -f1)"
 # The copy lives outside benchmark/, so HERE is pointed back at it as well.
 # Both edits go through one sed writing to a new file (no `sed -i`, whose
 # syntax differs between GNU and BSD/macOS sed).
