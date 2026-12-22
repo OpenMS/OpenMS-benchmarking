@@ -20,6 +20,10 @@ P02769_REL="doc/pyopenms/src/data/P02769.fasta"
 BSA_REL="share/OpenMS/examples/BSA"
 ECOLI_REL="share/OpenMS/examples/TOPPAS/data/Identification/target_decoy_Ecoli_K12_TaxID_83333.proteomes.fasta"
 
+# sha256sum_file: sha256sum, or shasum -a 256 where sha256sum is missing (#77).
+# shellcheck source=../benchmark/portable_shell.sh
+source "$BENCH_DIR/benchmark/portable_shell.sh"
+
 if [[ ! -f "$SCRIPT" ]]; then
   echo "ERROR: cannot find $SCRIPT" >&2
   exit 2
@@ -74,7 +78,15 @@ check() { # check <name> <description> <condition-result 0|1>
   fi
 }
 
-sha_of() { sha256sum "$1" | cut -d' ' -f1; }
+sha_of() { sha256sum_file "$1" | cut -d' ' -f1; }
+
+# Cases 5 and 7 run the script with a PATH holding only a few tools. That does
+# not work under MSYS/Git Bash on Windows (dirname cannot load its DLLs from
+# such a PATH), so they are skipped there.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) RESTRICTED_PATH_OK=0 ;;
+  *) RESTRICTED_PATH_OK=1 ;;
+esac
 
 echo "== prepare_prose_inputs.sh pinned-sha256 contract tests =="
 echo "script: $SCRIPT"
@@ -147,23 +159,27 @@ check single "reports exactly one mismatch" "$([[ $(grep -c 'sha256 mismatch' "$
 check single "names the changed file" "$(grep -q 'sha256 mismatch: .*BSA2.mzML' "$TMP/single/stderr"; echo $?)"
 check single "does not run FileMerger" "$([[ ! -s "$TMP/single/merger_calls" ]]; echo $?)"
 
-# 5. No sha256sum at all: a clear dependency error (exit 2), not four
+# 5. Neither sha256sum nor shasum: a clear dependency error (exit 2), not four
 # "mismatches". PATH holds only dirname, the one tool the script needs before
 # the check, and bash is started by absolute path.
-make_case nosha
-mkdir -p "$TMP/nosha/emptybin"
-ln -s "$(command -v dirname)" "$TMP/nosha/emptybin/dirname"
-set +e
-PATH="$TMP/nosha/emptybin" MERGER_CALLS="$TMP/nosha/merger_calls" \
-  "$BASH" "$SCRIPT" "$TMP/nosha/openms" "$TMP/bin" "$TMP/nosha/out" \
-  > "$TMP/nosha/stdout" 2> "$TMP/nosha/stderr"
-rc=$?
-set -e
-check nosha "exits 2" "$([[ $rc -eq 2 ]]; echo $?)"
-check nosha "reports sha256sum not found" "$(grep -q 'sha256sum not found' "$TMP/nosha/stderr"; echo $?)"
-check nosha "does not report a mismatch" "$(! grep -q 'sha256 mismatch' "$TMP/nosha/stderr"; echo $?)"
-check nosha "does not run FileMerger" "$([[ ! -s "$TMP/nosha/merger_calls" ]]; echo $?)"
-check nosha "creates no output directory" "$([[ ! -e "$TMP/nosha/out" ]]; echo $?)"
+if [[ $RESTRICTED_PATH_OK -eq 1 ]]; then
+  make_case nosha
+  mkdir -p "$TMP/nosha/emptybin"
+  ln -s "$(command -v dirname)" "$TMP/nosha/emptybin/dirname"
+  set +e
+  PATH="$TMP/nosha/emptybin" MERGER_CALLS="$TMP/nosha/merger_calls" \
+    "$BASH" "$SCRIPT" "$TMP/nosha/openms" "$TMP/bin" "$TMP/nosha/out" \
+    > "$TMP/nosha/stdout" 2> "$TMP/nosha/stderr"
+  rc=$?
+  set -e
+  check nosha "exits 2" "$([[ $rc -eq 2 ]]; echo $?)"
+  check nosha "reports the missing tool" "$(grep -q 'neither sha256sum nor shasum found' "$TMP/nosha/stderr"; echo $?)"
+  check nosha "does not report a mismatch" "$(! grep -q 'sha256 mismatch' "$TMP/nosha/stderr"; echo $?)"
+  check nosha "does not run FileMerger" "$([[ ! -s "$TMP/nosha/merger_calls" ]]; echo $?)"
+  check nosha "creates no output directory" "$([[ ! -e "$TMP/nosha/out" ]]; echo $?)"
+else
+  echo "SKIP: nosha (restricted PATH does not work under MSYS/Git Bash)"
+fi
 
 # 6. sha256sum exists but fails: also exit 2 with its own message, not a
 # mismatch.
@@ -182,6 +198,37 @@ check hashfail "reports the hashing failure" "$(grep -q 'could not compute sha25
 check hashfail "does not report a mismatch" "$(! grep -q 'sha256 mismatch' "$TMP/hashfail/stderr"; echo $?)"
 check hashfail "does not run FileMerger" "$([[ ! -s "$TMP/hashfail/merger_calls" ]]; echo $?)"
 check hashfail "creates no output directory" "$([[ ! -e "$TMP/hashfail/out" ]]; echo $?)"
+
+# 7. macOS-style PATH: no sha256sum, only shasum. The check must go through
+# the shasum fallback (a stub that hashes with the real tool), so the inputs
+# are still compared and the mismatch is reported with the real hashes.
+# PATH holds only dirname, cut and the stub; the stub's shebang is absolute.
+if [[ $RESTRICTED_PATH_OK -eq 1 ]]; then
+  make_case shasum
+  mkdir -p "$TMP/shasum/macbin"
+  ln -s "$(command -v dirname)" "$TMP/shasum/macbin/dirname"
+  ln -s "$(command -v cut)" "$TMP/shasum/macbin/cut"
+  REAL_SHA256SUM="$(command -v sha256sum || true)"
+  if [[ -n "$REAL_SHA256SUM" ]]; then
+    printf '#!%s\n[[ "$1 $2" == "-a 256" ]] || exit 64\nshift 2\nexec "%s" "$@"\n' \
+      "$BASH" "$REAL_SHA256SUM" > "$TMP/shasum/macbin/shasum"
+    chmod +x "$TMP/shasum/macbin/shasum"
+    set +e
+    PATH="$TMP/shasum/macbin" MERGER_CALLS="$TMP/shasum/merger_calls" \
+      "$BASH" "$SCRIPT" "$TMP/shasum/openms" "$TMP/bin" "$TMP/shasum/out" \
+      > "$TMP/shasum/stdout" 2> "$TMP/shasum/stderr"
+    rc=$?
+    set -e
+    check shasum "exits 3 (mismatch found via shasum)" "$([[ $rc -eq 3 ]]; echo $?)"
+    check shasum "reports all four inputs" "$([[ $(grep -c 'sha256 mismatch' "$TMP/shasum/stderr") -eq 4 ]]; echo $?)"
+    check shasum "prints the real actual hash" "$(grep -q "actual   $(sha_of "$TMP/shasum/openms/$BSA_REL/BSA1.mzML")" "$TMP/shasum/stderr"; echo $?)"
+    check shasum "does not run FileMerger" "$([[ ! -s "$TMP/shasum/merger_calls" ]]; echo $?)"
+  else
+    echo "SKIP: shasum (no sha256sum on this machine to build the shasum stub from)"
+  fi
+else
+  echo "SKIP: shasum (restricted PATH does not work under MSYS/Git Bash)"
+fi
 
 total=$((passed + failed))
 echo

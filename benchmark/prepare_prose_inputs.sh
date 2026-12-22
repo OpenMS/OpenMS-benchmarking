@@ -26,6 +26,9 @@ set -euo pipefail
 OPENMS_ROOT="${1:?usage: prepare_prose_inputs.sh <openms-checkout> <build-bin-dir> [out-dir]}"
 BUILD_BIN="${2:?missing build-bin-dir argument}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# sha256sum_file: portable across Linux and macOS (#77).
+# shellcheck source=portable_shell.sh
+source "${HERE}/portable_shell.sh"
 OUT_DIR="${3:-${HERE}/generated/prose}"
 
 # Pinned sha256 of the four inputs, taken from OpenMS/OpenMS at
@@ -43,7 +46,8 @@ BSA3_SHA256="b70c24e0130cdf46620715a4fcebd5fc5f23ff68d2943127edecebdc22b6e58c"
 ECOLI="${OPENMS_ROOT}/share/OpenMS/examples/TOPPAS/data/Identification/target_decoy_Ecoli_K12_TaxID_83333.proteomes.fasta"
 FILEMERGER="${BUILD_BIN}/FileMerger"
 
-command -v sha256sum >/dev/null 2>&1 || { echo "ERROR: sha256sum not found" >&2; exit 2; }
+command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
+  || { echo "ERROR: neither sha256sum nor shasum found" >&2; exit 2; }
 
 missing=()
 for f in "${P02769}" "${ECOLI}" "${FILEMERGER}" \
@@ -66,7 +70,7 @@ verify_sha256() { # verify_sha256 <path> <expected-sha256>
   local actual
   # A hashing failure is not a mismatch: stop with its own message (exit 2).
   # (This runs in an `||` list, where `set -e` is off, so check explicitly.)
-  actual=$(sha256sum "$1" | cut -d' ' -f1) && [[ -n "${actual}" ]] || {
+  actual=$(sha256sum_file "$1" | cut -d' ' -f1) && [[ -n "${actual}" ]] || {
     echo "ERROR: could not compute sha256 of $1" >&2
     exit 2
   }
@@ -111,9 +115,9 @@ mv "${TMP_MZML}" "${OUT_DIR}/bsa_merged.mzML"
            "${OPENMS_ROOT}/share/OpenMS/examples/BSA/BSA1.mzML" \
            "${OPENMS_ROOT}/share/OpenMS/examples/BSA/BSA2.mzML" \
            "${OPENMS_ROOT}/share/OpenMS/examples/BSA/BSA3.mzML"; do
-    sha256sum "${f}"
+    sha256sum_file "${f}"
   done
-  sha256sum "${OUT_DIR}/entrapment_target.fasta" "${OUT_DIR}/bsa_merged.mzML"
+  sha256sum_file "${OUT_DIR}/entrapment_target.fasta" "${OUT_DIR}/bsa_merged.mzML"
 } > "${OUT_DIR}/PROVENANCE.txt"
 
 echo "generated inputs in ${OUT_DIR}:"
