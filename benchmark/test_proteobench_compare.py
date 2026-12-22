@@ -181,6 +181,27 @@ class LoadAndValidateTest(unittest.TestCase):
             records2 = pbc.load_external_submissions(tmp)
             self.assertEqual(records, records2)
 
+    def test_non_object_json_is_deterministic_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            payloads = ["[]", "null", "42", '"text"']
+
+            for index, payload in enumerate(payloads, start=1):
+                filename = f"{index:040x}.json"
+                with open(os.path.join(tmp, filename), "w", encoding="utf-8") as handle:
+                    handle.write(payload)
+
+            records = pbc.load_external_submissions(tmp)
+
+            self.assertEqual(len(records), len(payloads))
+
+            for record in records:
+                self.assertEqual(record["status"], pbc.UNKNOWN)
+                self.assertEqual(record["failed_criteria"], ["malformed_json"])
+                self.assertIsNone(record["intermediate_hash"])
+                self.assertEqual(record["metrics"], {})
+
+            self.assertEqual(records, pbc.load_external_submissions(tmp))
+
     def test_records_sorted_by_filename(self):
         with tempfile.TemporaryDirectory() as tmp:
             for stem in ("e" * 40, "a" * 40, "c" * 40):

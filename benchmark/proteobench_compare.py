@@ -247,6 +247,22 @@ def load_external_submissions(external_dir):
                 }
             )
             continue
+        if not isinstance(data, dict):
+            records.append(
+                {
+                    "filename": name,
+                    "intermediate_hash": None,
+                    "status": UNKNOWN,
+                    "failed_criteria": ["malformed_json"],
+                    "software": None,
+                    "software_version": None,
+                    "search_engine": None,
+                    "search_engine_version": None,
+                    "metrics": {},
+                }
+            )
+            continue
+
         recorded = data.get("intermediate_hash")
         if not isinstance(recorded, str) or recorded != stem:
             raise ValueError(
