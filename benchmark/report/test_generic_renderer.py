@@ -2212,6 +2212,90 @@ def test_render_tool_versions_card():
         shutil.rmtree(tmpdir)
 
 
+def test_normalize_smoke_missing_required_defaults_true():
+    """normalize smoke stores a stage without `required` as required (fail-closed),
+    and preserves an explicit `required: false` (the only opt-out). Refs #75."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        raw_path = os.path.join(tmpdir, "smoke.json")
+        raw = {
+            "schema": "openms-benchmarking/report/v1",
+            "source": "openms",
+            "benchmark": "smoke",
+            "milestone": 1,
+            "run_id": "reqtest",
+            "run_at": "2026-12-23T00:00:00Z",
+            "openms_sha": "f1768367fa66f7901b4fa78a9ebece64b2ce9024",
+            "dataset": "smoke fixture",
+            "stages": [
+                {"name": "comet", "exit_code": 0, "wall_time_s": 5.0,
+                 "cpu_time_s": 0.2, "peak_rss_kb": 60000,
+                 "status": "pass", "reason": ""},
+                {"name": "percolator", "required": False, "exit_code": 0,
+                 "wall_time_s": 4.0, "cpu_time_s": 0.1, "peak_rss_kb": 50000,
+                 "status": "skipped", "reason": "too few PSMs"},
+            ],
+            "verdict": "pass",
+        }
+        with open(raw_path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+
+        from report_generate import normalize_smoke
+        normalize_smoke(_normalize_args(raw_path, "reqtest", tmpdir, smoke_json=raw_path))
+
+        out_path = os.path.join(tmpdir, "smoke", "openms", "smoke-reqtest.json")
+        with open(out_path, encoding="utf-8") as fh:
+            stored = json.load(fh)
+        stages = {s["name"]: s for s in stored["performance"]["stages"]}
+        assert stages["comet"]["required"] is True, (
+            "flagless stage must be stored as required (fail-closed), "
+            f"got {stages['comet']['required']!r}")
+        assert stages["percolator"]["required"] is False, (
+            "explicit required: false must survive normalization, "
+            f"got {stages['percolator']['required']!r}")
+        print("  PASS: normalize smoke defaults missing required to true")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_normalize_openswath_missing_required_defaults_true():
+    """normalize openswath stores a stage without `required` as required (fail-closed),
+    and preserves an explicit `required: false`. Refs #75."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        raw_path = os.path.join(tmpdir, "openswath.json")
+        _write_raw_openswath(raw_path, "reqtest", "2026-12-23T00:00:00Z")
+        with open(raw_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        raw["stages"] = [
+            {"name": "openswath_workflow", "exit_code": 0, "wall_time_s": 2.76,
+             "cpu_time_s": 0.21, "peak_rss_kb": 65656,
+             "status": "pass", "reason": ""},
+            {"name": "pyprophet", "required": False, "exit_code": 0,
+             "wall_time_s": 1.0, "cpu_time_s": 0.1, "peak_rss_kb": 40000,
+             "status": "skipped", "reason": "optional"},
+        ]
+        with open(raw_path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+
+        normalize_openswath(_normalize_args(raw_path, "reqtest", tmpdir))
+
+        out_path = os.path.join(tmpdir, "openswath_dia", "openms",
+                                "openswath_dia-reqtest.json")
+        with open(out_path, encoding="utf-8") as fh:
+            stored = json.load(fh)
+        stages = {s["name"]: s for s in stored["performance"]["stages"]}
+        assert stages["openswath_workflow"]["required"] is True, (
+            "flagless stage must be stored as required (fail-closed), "
+            f"got {stages['openswath_workflow']['required']!r}")
+        assert stages["pyprophet"]["required"] is False, (
+            "explicit required: false must survive normalization, "
+            f"got {stages['pyprophet']['required']!r}")
+        print("  PASS: normalize openswath defaults missing required to true")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def main():
     print("Running generic renderer tests...\n")
     tests = [
@@ -2265,6 +2349,8 @@ def main():
         test_normalize_openswath_null_correctness_is_not_fatal,
         test_string_metric_values_are_html_escaped,
         test_render_tool_versions_card,
+        test_normalize_smoke_missing_required_defaults_true,
+        test_normalize_openswath_missing_required_defaults_true,
     ]
     passed = 0
     failed = 0

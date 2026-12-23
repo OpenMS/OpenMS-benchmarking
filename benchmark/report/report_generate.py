@@ -1093,7 +1093,9 @@ def normalize_smoke(args):
     for st in raw.get("stages", []):
         stages.append({
             "name": st.get("name"),
-            "required": bool(st.get("required")),
+            # Fail closed like the renderer: a stage without `required` is stored as
+            # required, so a missing flag can never silently become an optional stage.
+            "required": st.get("required", True),
             "exit_code": st.get("exit_code"),
             "wall_time_s": st.get("wall_time_s"),
             "cpu_time_s": st.get("cpu_time_s"),
@@ -1236,7 +1238,9 @@ def normalize_openswath(args):
             sys.exit(f"stage {st.get('name', '?')!r}: non-finite peak_rss_kb; refusing to normalize")
         stages.append({
             "name": st.get("name"),
-            "required": bool(st.get("required")),
+            # Fail closed like the renderer: a stage without `required` is stored as
+            # required, so a missing flag can never silently become an optional stage.
+            "required": st.get("required", True),
             "exit_code": st.get("exit_code"),
             "wall_time_s": st.get("wall_time_s"),
             "cpu_time_s": st.get("cpu_time_s"),
