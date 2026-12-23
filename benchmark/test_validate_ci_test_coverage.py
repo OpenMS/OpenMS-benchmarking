@@ -286,6 +286,63 @@ def test_shell_exclusion_policy():
     print("PASS: shell exclusions require reasons and cannot duplicate CI entries")
 
 
+def test_nested_shell_tests_in_scope():
+    for path in (
+        "benchmark/test_one.sh",
+        "tests/test_two.sh",
+        "tests/unit/test_demo.sh",
+        "benchmark/sub/deeper/test_three.sh",
+    ):
+        assert guard._shell_path_in_scope(path), path
+    for path in (
+        "scripts/test_wrong.sh",
+        "testsuite/test_prefix.sh",
+        "tests/unit/helper.sh",
+        "tests/unit/test_demo.py",
+        "tests/../scripts/test_demo.sh",
+        "benchmark/sub/../../scripts/test_demo.sh",
+        "tests/unit/../test_demo.sh",
+    ):
+        assert not guard._shell_path_in_scope(path), path
+    mismatches = guard.coverage_mismatches(
+        [], ["tests/../scripts/test_demo.sh"], {}, guard._shell_path_in_scope
+    )
+    assert mismatches["out_of_scope"] == ["tests/../scripts/test_demo.sh"], mismatches
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        nested = root / "tests" / "unit" / "test_demo.sh"
+        nested.parent.mkdir(parents=True)
+        nested.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "add", "tests/unit/test_demo.sh"], cwd=root, check=True
+        )
+        with mock.patch.object(guard, "REPO_ROOT", root):
+            discovered = guard.discovered_shell_tests()
+        assert discovered == ["tests/unit/test_demo.sh"], discovered
+
+    stdout = io.StringIO()
+    with mock.patch.object(guard, "discovered_python_tests", return_value=[]), \
+            mock.patch.object(guard, "configured_python_tests", return_value=[]), \
+            mock.patch.object(
+                guard, "discovered_shell_tests", return_value=discovered
+            ), \
+            mock.patch.object(guard, "configured_shell_tests", return_value=[]), \
+            contextlib.redirect_stdout(stdout):
+        result = guard.main()
+    output = stdout.getvalue()
+    assert result == 1, output
+    assert "[SHELL MISSING]" in output, output
+    assert "tests/unit/test_demo.sh" in output, output
+
+    mismatches = guard.coverage_mismatches(
+        discovered, discovered, {}, guard._shell_path_in_scope
+    )
+    assert not any(mismatches.values()), mismatches
+    print("PASS: nested shell tests are discovered and must be listed in CI")
+
+
 def main():
     test_shell_fixture_parser()
     test_python_fixture_parser()
@@ -294,6 +351,7 @@ def main():
     test_shell_mismatch_classes()
     test_shell_mismatch_exit_and_diagnostics()
     test_shell_exclusion_policy()
+    test_nested_shell_tests_in_scope()
     print("\nAll CI test coverage guard tests passed.")
 
 
