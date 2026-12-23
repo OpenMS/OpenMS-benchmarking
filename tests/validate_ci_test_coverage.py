@@ -3,7 +3,7 @@
 
 The guard compares tracked test files with the explicit test lists in
 ``.github/workflows/pr-checks.yml``. It covers both Python tests under
-``benchmark/`` and shell contract tests directly under ``benchmark/`` or
+``benchmark/`` and shell contract tests at any depth under ``benchmark/`` or
 ``tests/``. A new test therefore turns CI red until it is either listed in
 the workflow or deliberately excluded below with a reason.
 
@@ -17,7 +17,7 @@ Exit codes: 0 = in agreement, 1 = coverage mismatch, 2 = guard could not run.
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 try:
     import yaml
@@ -83,7 +83,7 @@ def discovered_python_tests():
 
 
 def discovered_shell_tests():
-    """Tracked benchmark/test_*.sh and tests/test_*.sh contract tests."""
+    """Tracked test_*.sh contract tests at any depth under benchmark/ or tests/."""
     return sorted(
         path
         for path in _git_ls_files(SHELL_SCOPE_DIRS)
@@ -232,9 +232,10 @@ def _python_path_in_scope(path):
 
 
 def _shell_path_in_scope(path):
-    candidate = Path(path)
+    candidate = PurePosixPath(path)
     return (
-        candidate.parent.as_posix() in SHELL_SCOPE_DIRS
+        ".." not in candidate.parts
+        and any(candidate.is_relative_to(scope) for scope in SHELL_SCOPE_DIRS)
         and candidate.name.startswith("test_")
         and candidate.suffix == ".sh"
     )
