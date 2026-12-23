@@ -1,0 +1,1 @@
+/home/nej1gotnochill/sage-pxd/bin/sage-v0.15.0-beta.2-x86_64-unknown-linux-gnu/sage --disable-telemetry-i-dont-want-to-improve-sage /home/nej1gotnochill/prose-sage-pxd028735/cfg/sage_A.json
