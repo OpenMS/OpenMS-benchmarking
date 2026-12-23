@@ -8,7 +8,7 @@ name: "Nightly Benchmark (routine package mode)"
 #     -> dispatch benchmark.yml on main with runtime_source=package
 #     -> wait for that run to finish (fail here if it failed)
 #     -> download only its benchmark result artifacts (tiny JSONs)
-#     -> extract the normalized result JSONs (fail loudly if missing)
+#     -> extract the normalized result JSONs and provenance manifests
 #     -> stage them under persist-staging/ (never inside a git checkout)
 #     -> commit them to the unprotected `benchmark-results` data branch
 #     -> dispatch pages.yml explicitly: a GITHUB_TOKEN push does not fire
@@ -157,11 +157,11 @@ jobs:
             unzip -o -q "artifact-$artifact_id.zip" -d downloaded
           done < artifact-ids.txt
 
-      # Stage exactly the two normalized result JSONs, renamed to this
+      # Stage the two normalized result JSONs and their provenance manifests, renamed to this
       # dispatch's run ID (the report keys runs by run_id, so the name must
       # match the ID inside the file), under persist-staging/. Staging is
       # deliberately outside every git checkout: the results-branch checkout
-      # is a separate worktree and must only ever receive the two final files.
+      # is a separate worktree and must only ever receive the four final files.
       # Everything else in the artifacts (raw JSONs, resource logs, tools/)
       # stays out of the repository.
       - name: Extract result JSONs
@@ -177,13 +177,19 @@ jobs:
             echo "::error::no openswath_dia-*.json result in the benchmark artifacts"
             exit 1
           fi
+          smoke_provenance="$(find downloaded -name 'provenance-smoke.json' -print -quit)"
+          openswath_provenance="$(find downloaded -name 'provenance-openswath_dia.json' -print -quit)"
+          if [ -z "$smoke_provenance" ] || [ -z "$openswath_provenance" ]; then
+            echo "::error::benchmark artifacts are missing smoke or OpenSwath provenance manifests"
+            exit 1
+          fi
           # Verify BOTH results before persisting anything: package-mode
           # runtime identity plus run_id match. Nothing reaches the results
           # tree until both checks pass, so a failed guard cannot leave
           # anything behind for the commit step to pick up.
-          python3 - "$smoke" "$openswath" "$BENCH_RUN_ID" <<'PY'
+          python3 - "$smoke" "$openswath" "$smoke_provenance" "$openswath_provenance" "$BENCH_RUN_ID" <<'PY'
           import json, sys
-          smoke_path, openswath_path, expected = sys.argv[1], sys.argv[2], sys.argv[3]
+          smoke_path, openswath_path, smoke_prov, openswath_prov, expected = sys.argv[1:]
           REQUIRED = ("filename", "sha256", "archive_dir", "date")
           packages = {}
           for label, path in (("smoke", smoke_path), ("openswath", openswath_path)):
@@ -229,11 +235,27 @@ jobs:
                            f"smoke={packages['smoke'][field]!r} "
                            f"openswath={packages['openswath'][field]!r} "
                            f"- refusing to persist a mixed-package pair")
-          print("result JSONs valid; package runtime, run_id and package-pair identity verified")
+          for label, path, benchmark in (
+              ("smoke", smoke_prov, "smoke"),
+              ("openswath", openswath_prov, "openswath_dia"),
+          ):
+              with open(path, encoding="utf-8") as fh:
+                  provenance = json.load(fh)
+              if provenance.get("schema") != "openms-benchmarking/provenance/v1":
+                  sys.exit(f"{label}: invalid provenance schema: {provenance.get('schema')!r}")
+              if (provenance.get("benchmark") or {}).get("id") != benchmark:
+                  sys.exit(f"{label}: provenance benchmark id does not match {benchmark!r}")
+              run = provenance.get("run") or {}
+              if str(run.get("id")) != expected or run.get("status") != "success":
+                  sys.exit(f"{label}: provenance run id/status does not match successful run {expected}")
+          print("result JSONs and provenance valid; package runtime, run_id and package-pair identity verified")
           PY
-          mkdir -p "persist-staging/openms" "persist-staging/openswath_dia/openms"
+          mkdir -p "persist-staging/openms" "persist-staging/openswath_dia/openms" \
+            "persist-staging/provenance/smoke" "persist-staging/provenance/openswath_dia"
           cp "$smoke" "persist-staging/openms/smoke-$BENCH_RUN_ID.json"
           cp "$openswath" "persist-staging/openswath_dia/openms/openswath_dia-$BENCH_RUN_ID.json"
+          cp "$smoke_provenance" "persist-staging/provenance/smoke/$BENCH_RUN_ID.json"
+          cp "$openswath_provenance" "persist-staging/provenance/openswath_dia/$BENCH_RUN_ID.json"
           echo "staged results for benchmark run $BENCH_RUN_ID"
 
       # continue-on-error turns a missing/renamed data branch into the explicit
@@ -254,8 +276,8 @@ jobs:
           echo "::error::could not check out branch 'benchmark-results'. Generated benchmark results live there; a maintainer must create it (see README 'Results and reporting') before nightly runs can persist results."
           exit 1
 
-      # Persist the staged pair onto the unprotected data branch. Idempotent
-      # for an identical re-run, loud for any conflicting/incomplete pair, and
+      # Persist the staged result pair and manifests onto the unprotected data branch. Idempotent
+      # for an identical re-run, loud for any conflicting/incomplete set, and
       # retried only when the remote tip actually moved (a genuine race) -
       # never blindly, and never with --force.
       - name: Persist results to benchmark-results
@@ -274,10 +296,14 @@ jobs:
 
           smoke_rel="openms/smoke-$BENCH_RUN_ID.json"
           openswath_rel="openswath_dia/openms/openswath_dia-$BENCH_RUN_ID.json"
+          smoke_provenance_rel="provenance/smoke/$BENCH_RUN_ID.json"
+          openswath_provenance_rel="provenance/openswath_dia/$BENCH_RUN_ID.json"
           smoke_src="$STAGE_DIR/$smoke_rel"
           openswath_src="$STAGE_DIR/$openswath_rel"
+          smoke_provenance_src="$STAGE_DIR/$smoke_provenance_rel"
+          openswath_provenance_src="$STAGE_DIR/$openswath_provenance_rel"
 
-          for src in "$smoke_src" "$openswath_src"; do
+          for src in "$smoke_src" "$openswath_src" "$smoke_provenance_src" "$openswath_provenance_src"; do
             if [ ! -s "$src" ]; then
               echo "::error::staged result is missing or empty: $src"
               exit 1
@@ -286,32 +312,40 @@ jobs:
 
           cd "$BRANCH_DIR"
 
-          if [ -e "$smoke_rel" ] || [ -e "$openswath_rel" ]; then
+          if [ -e "$smoke_rel" ] || [ -e "$openswath_rel" ] \
+             || [ -e "$smoke_provenance_rel" ] || [ -e "$openswath_provenance_rel" ]; then
             if [ -f "$smoke_rel" ] && [ -f "$openswath_rel" ] \
-               && cmp -s "$smoke_rel" "$smoke_src" && cmp -s "$openswath_rel" "$openswath_src"; then
+               && [ -f "$smoke_provenance_rel" ] && [ -f "$openswath_provenance_rel" ] \
+               && cmp -s "$smoke_rel" "$smoke_src" && cmp -s "$openswath_rel" "$openswath_src" \
+               && cmp -s "$smoke_provenance_rel" "$smoke_provenance_src" \
+               && cmp -s "$openswath_provenance_rel" "$openswath_provenance_src"; then
               echo "benchmark run $BENCH_RUN_ID is already persisted byte-identically on $RESULTS_BRANCH; nothing to do"
               exit 0
             fi
-            echo "::error::benchmark run $BENCH_RUN_ID already exists on $RESULTS_BRANCH but the pair is incomplete or differs; refusing to overwrite ($smoke_rel, $openswath_rel)"
+            echo "::error::benchmark run $BENCH_RUN_ID already exists on $RESULTS_BRANCH but its results or provenance are incomplete or differ; refusing to overwrite"
             exit 1
           fi
 
-          mkdir -p "$(dirname "$smoke_rel")" "$(dirname "$openswath_rel")"
+          mkdir -p "$(dirname "$smoke_rel")" "$(dirname "$openswath_rel")" \
+            "$(dirname "$smoke_provenance_rel")" "$(dirname "$openswath_provenance_rel")"
           cp "$smoke_src" "$smoke_rel"
           cp "$openswath_src" "$openswath_rel"
+          cp "$smoke_provenance_src" "$smoke_provenance_rel"
+          cp "$openswath_provenance_src" "$openswath_provenance_rel"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -- "$smoke_rel" "$openswath_rel"
+          git add -- "$smoke_rel" "$openswath_rel" "$smoke_provenance_rel" "$openswath_provenance_rel"
           staged="$(git diff --cached --name-only)"
           if [ -z "$staged" ]; then
             echo "::error::nothing new to persist for benchmark run $BENCH_RUN_ID (unexpected for a fresh run)"
             exit 1
           fi
-          expected="$(printf '%s\n%s\n' "$smoke_rel" "$openswath_rel" | sort)"
+          expected="$(printf '%s\n%s\n%s\n%s\n' "$smoke_rel" "$openswath_rel" \
+            "$smoke_provenance_rel" "$openswath_provenance_rel" | sort)"
           if [ "$(printf '%s\n' "$staged" | sort)" != "$expected" ]; then
-            echo "::error::staged paths are not exactly the two expected result files:"
+            echo "::error::staged paths are not exactly the four expected result and provenance files:"
             printf '%s\n' "$staged" >&2
             exit 1
           fi

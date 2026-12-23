@@ -3,8 +3,8 @@
 # from .github/workflows/nightly-benchmark.yml against a stubbed `git`,
 # proving the persistence contract:
 #   * the push target is exactly HEAD:benchmark-results, never main
-#   * only the two expected result files are staged and committed
-#   * an identical re-run is a no-op; a differing/incomplete pair fails
+#   * only the two results and two provenance manifests are staged and committed
+#   * an identical re-run is a no-op; a differing/incomplete set fails
 #   * a non-race push failure is not retried; a genuine race is retried
 #   * a rebase conflict fails before any push
 #   * no force-push anywhere
@@ -66,6 +66,8 @@ PY
 BENCH_RUN_ID="42333314804"
 SMOKE_REL="openms/smoke-$BENCH_RUN_ID.json"
 OW_REL="openswath_dia/openms/openswath_dia-$BENCH_RUN_ID.json"
+SMOKE_PROV_REL="provenance/smoke/$BENCH_RUN_ID.json"
+OW_PROV_REL="provenance/openswath_dia/$BENCH_RUN_ID.json"
 
 passed=0
 failed=0
@@ -76,16 +78,22 @@ case_setup() {
   local stage="$1" branch="$2"
   WORK="$TMP/work"
   rm -rf "$WORK"
-  mkdir -p "$WORK/stage/openms" "$WORK/stage/openswath_dia/openms" "$WORK/branch"
+  mkdir -p "$WORK/stage/openms" "$WORK/stage/openswath_dia/openms" \
+    "$WORK/stage/provenance/smoke" "$WORK/stage/provenance/openswath_dia" "$WORK/branch"
   echo '{"smoke":1}' > "$WORK/stage/$SMOKE_REL"
+  echo '{"provenance":"smoke"}' > "$WORK/stage/$SMOKE_PROV_REL"
+  echo '{"provenance":"openswath"}' > "$WORK/stage/$OW_PROV_REL"
   if [[ "$stage" == "full" ]]; then
     echo '{"openswath":1}' > "$WORK/stage/$OW_REL"
   fi
   case "$branch" in
     identical)
-      mkdir -p "$WORK/branch/openms" "$WORK/branch/openswath_dia/openms"
+      mkdir -p "$WORK/branch/openms" "$WORK/branch/openswath_dia/openms" \
+        "$WORK/branch/provenance/smoke" "$WORK/branch/provenance/openswath_dia"
       cp "$WORK/stage/$SMOKE_REL" "$WORK/branch/$SMOKE_REL"
       cp "$WORK/stage/$OW_REL" "$WORK/branch/$OW_REL"
+      cp "$WORK/stage/$SMOKE_PROV_REL" "$WORK/branch/$SMOKE_PROV_REL"
+      cp "$WORK/stage/$OW_PROV_REL" "$WORK/branch/$OW_PROV_REL"
       ;;
     differs)
       mkdir -p "$WORK/branch/openms" "$WORK/branch/openswath_dia/openms"
@@ -118,7 +126,7 @@ case "$1" in
 ' "${SMOKE_REL:?}" "README.md"
     else
       printf '%s
-' "${SMOKE_REL:?}" "${OW_REL:?}"
+' "${SMOKE_REL:?}" "${OW_REL:?}" "${SMOKE_PROV_REL:?}" "${OW_PROV_REL:?}"
     fi
     exit 0 ;;
   rev-parse)
@@ -180,7 +188,7 @@ run_case() {
     export BENCH_RUN_ID STAGE_DIR="$WORK/stage" BRANCH_DIR="$WORK/branch"
     export RESULTS_BRANCH="benchmark-results" MAX_PUSH_ATTEMPTS=3
     export GIT_FIXTURE="$fixture" CALL_LOG="$call_log" UNEXPECTED_STAGED="$unexpected"
-    export STATE="$WORK" SMOKE_REL OW_REL
+    export STATE="$WORK" SMOKE_REL OW_REL SMOKE_PROV_REL OW_PROV_REL
     export PATH="$TMP/bin:$PATH"
 
     bash -e -o pipefail "$STEP"
@@ -217,10 +225,12 @@ run_case() {
 echo "== nightly persistence contract tests (stubbed git, no network) =="
 echo
 
-run_case "fresh run: commits the pair and pushes to benchmark-results" \
+run_case "fresh run: commits results and provenance to benchmark-results" \
   ok full empty 0 "pushed benchmark run $BENCH_RUN_ID" 1
 total=$((total + 1))
-if [[ "$(cat "$TMP/work/branch/$SMOKE_REL")" != '{"smoke":1}' ]]; then
+if [[ "$(cat "$TMP/work/branch/$SMOKE_REL")" != '{"smoke":1}' ]] \
+   || [[ ! -s "$TMP/work/branch/$SMOKE_PROV_REL" ]] \
+   || [[ ! -s "$TMP/work/branch/$OW_PROV_REL" ]]; then
   failed=$((failed + 1)); echo "FAIL: persisted smoke file content mismatch" >&2
 else
   passed=$((passed + 1)); echo "OK:   persisted files land at the expected branch paths"
@@ -235,14 +245,14 @@ else
   passed=$((passed + 1)); echo "OK:   no-op case performs no git operation"
 fi
 
-run_case "differing existing pair is refused" \
+run_case "differing existing result set is refused" \
   ok full differs 1 "refusing to overwrite" 0
-run_case "incomplete existing pair is refused" \
-  ok full incomplete 1 "incomplete or differs" 0
+run_case "incomplete existing result set is refused" \
+  ok full incomplete 1 "incomplete or differ" 0
 run_case "missing staged file fails before touching the branch" \
   ok missing-openswath empty 1 "staged result is missing or empty" 0
 run_case "unexpected staged path fails" \
-  ok full empty 1 "not exactly the two expected" 0 yes
+  ok full empty 1 "not exactly the" 0 yes
 run_case "non-race push failure is not retried" \
   push_fail_no_move full empty 1 "not a race" 1
 run_case "genuine race is retried once and succeeds" \
@@ -329,6 +339,18 @@ with open(path, "w", encoding="utf-8") as fh:
 PY
 }
 
+make_provenance_json() {
+  "$PYTHON" - "$1" "$2" "$3" <<'PY'
+import json, sys
+path, benchmark, run_id = sys.argv[1:]
+json.dump({
+    "schema": "openms-benchmarking/provenance/v1",
+    "benchmark": {"id": benchmark},
+    "run": {"id": run_id, "status": "success"},
+}, open(path, "w", encoding="utf-8"))
+PY
+}
+
 staging_is_empty() {
   local staging="$1/persist-staging"
   [[ ! -e "$staging" ]] && return 0
@@ -349,6 +371,9 @@ run_extract_case() {
     smoke "$BENCH_RUN_ID" "$smoke_rt" "$smoke_pkg"
   make_result_json "$WORKX/downloaded/openswath_dia/openms/openswath_dia-$BENCH_RUN_ID.json" \
     openswath_dia "$BENCH_RUN_ID" "$ow_rt" "$ow_pkg"
+  make_provenance_json "$WORKX/downloaded/provenance-smoke.json" smoke "$BENCH_RUN_ID"
+  make_provenance_json "$WORKX/downloaded/openswath_dia/provenance-openswath_dia.json" \
+    openswath_dia "$BENCH_RUN_ID"
 
   # Run the step the way GitHub Actions does (bash -e -o pipefail) rather than
   # sourcing it: errexit is suppressed inside a subshell that is part of an
@@ -376,8 +401,10 @@ run_extract_case() {
     fi
   else
     if [[ ! -s "$WORKX/persist-staging/openms/smoke-$BENCH_RUN_ID.json" ]] \
-       || [[ ! -s "$WORKX/persist-staging/openswath_dia/openms/openswath_dia-$BENCH_RUN_ID.json" ]]; then
-      ok=0; why="$why; expected staged pair is missing"
+       || [[ ! -s "$WORKX/persist-staging/openswath_dia/openms/openswath_dia-$BENCH_RUN_ID.json" ]] \
+       || [[ ! -s "$WORKX/persist-staging/provenance/smoke/$BENCH_RUN_ID.json" ]] \
+       || [[ ! -s "$WORKX/persist-staging/provenance/openswath_dia/$BENCH_RUN_ID.json" ]]; then
+      ok=0; why="$why; expected staged results or provenance are missing"
     fi
   fi
 
@@ -392,7 +419,7 @@ echo "== package-pair consistency guard (actual Extract result JSONs step) =="
 echo
 
 run_extract_case "matching package metadata stages both JSONs" \
-  "$PKG_OK" "$PKG_OK" 0 "package-pair identity verified"
+  "$PKG_OK" "$PKG_OK" 0 "provenance valid"
 
 run_extract_case "differing sha256 fails" \
   "$PKG_OK" "$(pkg "$FNAME_A" "$SHA_B" 2026.11.07 2026-11-06)" \

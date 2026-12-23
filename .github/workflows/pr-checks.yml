@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install test dependency
-        run: python -m pip install --disable-pip-version-check "PyYAML==6.0.3"
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check "PyYAML==6.0.3" "jsonschema==4.25.1"
 
       - name: Check shell syntax
         shell: bash
@@ -60,6 +60,7 @@ jobs:
             benchmark/test_pages_generate.py \
             benchmark/test_recover_nightly_results.py \
             benchmark/test_runner_timestamps.py \
+            benchmark/test_provenance.py \
             benchmark/test_validate_ci_test_coverage.py \
             benchmark/report/test_generic_renderer.py \
             benchmark/report/test_v2_schema.py; do
