@@ -286,6 +286,58 @@ def test_shell_exclusion_policy():
     print("PASS: shell exclusions require reasons and cannot duplicate CI entries")
 
 
+def test_list_modes_serve_the_configured_entries():
+    nested = "benchmark/nested/test_regression.py"
+    assert parse_python_fixture(
+        "for f in \\\n./" + nested + "; do\n"
+        "  python \"$f\"\n"
+        "done"
+    ) == [nested]
+
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    with mock.patch.object(
+        guard, "discovered_python_tests", return_value=[nested]
+    ), mock.patch.object(
+        guard, "configured_python_tests", return_value=[nested]
+    ), mock.patch.object(
+        guard, "discovered_shell_tests", return_value=[]
+    ), mock.patch.object(
+        guard, "configured_shell_tests", return_value=[]
+    ), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        result = guard.main(["--list-python"])
+    assert result == 0, stderr.getvalue()
+    assert stdout.getvalue() == nested + "\n", stdout.getvalue()
+    assert stderr.getvalue() == "", stderr.getvalue()
+
+    # On a mismatch the list is not printed and the report names the path, so
+    # a runner can never use a stale list.
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    with mock.patch.object(
+        guard, "discovered_python_tests", return_value=[nested]
+    ), mock.patch.object(
+        guard, "configured_python_tests", return_value=[]
+    ), mock.patch.object(
+        guard, "discovered_shell_tests", return_value=[]
+    ), mock.patch.object(
+        guard, "configured_shell_tests", return_value=[]
+    ), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        result = guard.main(["--list-python"])
+    assert result == 1, stderr.getvalue()
+    assert stdout.getvalue() == "", stdout.getvalue()
+    report = stderr.getvalue()
+    assert "[PYTHON MISSING]" in report, report
+    assert nested in report, report
+
+    for bad in (["--bogus"], ["--list-python", "--list-shell"]):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            assert guard.main(bad) == 2, bad
+        assert "usage:" in stderr.getvalue(), stderr.getvalue()
+    print("PASS: list modes serve the configured entries and refuse stale lists")
+
+
 def main():
     test_shell_fixture_parser()
     test_python_fixture_parser()
@@ -294,6 +346,7 @@ def main():
     test_shell_mismatch_classes()
     test_shell_mismatch_exit_and_diagnostics()
     test_shell_exclusion_policy()
+    test_list_modes_serve_the_configured_entries()
     print("\nAll CI test coverage guard tests passed.")
 
 
