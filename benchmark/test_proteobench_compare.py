@@ -183,7 +183,7 @@ class LoadAndValidateTest(unittest.TestCase):
 
     def test_non_object_json_is_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for payload in ("[]", "null"):
+            for payload in ("[]", "null", "42", '"text"'):
                 with open(os.path.join(tmp, "f" * 40 + ".json"), "w") as handle:
                     handle.write(payload)
                 records = pbc.load_external_submissions(tmp)
