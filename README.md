@@ -379,7 +379,7 @@ bash tests/run_pr_checks.sh
 You need `python3`, `bash`, `git`, PyYAML, and `jq` available. The script syntax checks the shell scripts, validates the benchmark definitions with `benchmark/validate_definitions.py`, checks test list coverage with `tests/validate_ci_test_coverage.py`, then runs the Python test suites and shell contract tests listed in `.github/workflows/pr-checks.yml`. That workflow file is the sole source of truth for the exact test lists, including the ProSE Sage shell contract tests, so add new tests there and keep the script in step with it.
 
 These are lightweight checks and do not need an OpenMS build. The benchmark runners themselves do need an OpenMS build, as described under Running benchmarks.
--
+
 
 The [PR checks workflow](.github/workflows/pr-checks.yml) is the source of
 truth for the complete check set. To reproduce it locally, use Bash and
