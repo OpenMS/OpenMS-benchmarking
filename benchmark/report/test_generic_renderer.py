@@ -1506,6 +1506,76 @@ def test_current_run_never_its_own_baseline():
         shutil.rmtree(tmpdir)
 
 
+def _write_v1_smoke(path, run_id, run_at, wall):
+    """Write one flat v1 smoke result, as stored before the v2 schema."""
+    v1 = {"schema": "openms-benchmarking/report/v1", "source": "openms",
+          "benchmark": "smoke", "run_id": run_id, "run_at": run_at,
+          "openms_sha": "f1768367fa66f7901b4fa78a9ebece64b2ce9024",
+          "cache": "cold", "verdict": "pass",
+          "build": {"wall_time_s": 60.0, "artifact_bytes": 1024},
+          "stages": [{"name": "comet", "required": True, "exit_code": 0,
+                      "wall_time_s": wall, "cpu_time_s": 0.5,
+                      "peak_rss_kb": 2048, "status": "pass", "reason": ""}]}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(v1, fh)
+
+
+def _render_cmd_html(results_dir, current, baseline=None):
+    """Run render_cmd offline and return the report HTML."""
+    import argparse
+    args = argparse.Namespace(results_dir=results_dir, current=current,
+                              baseline=baseline, no_sha_baseline=True,
+                              out=os.path.join(results_dir, "report.html"))
+    render_cmd(args)
+    with open(args.out, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_current_v1_file_is_promoted():
+    """--current reads its file directly rather than through load_results, so
+    it must promote v1 itself; otherwise a passing v1 run renders as
+    'Verdict is unknown' without its build and stage cards."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        path = os.path.join(tmpdir, "openms", "smoke-5.json")
+        _write_v1_smoke(path, "5", "2026-08-01T00:00:00Z", 1.5)
+        html = _render_cmd_html(tmpdir, path)
+        assert "Verdict is unknown" not in html, "v1 verdict was lost"
+        assert "No regression detected" in html
+        assert "smoke benchmark" in html
+        assert "f1768367fa" in html
+        assert "<h2>Build</h2>" in html, "v1 build metrics were lost"
+        assert "Pipeline stages" in html, "v1 stages were lost"
+        assert "openms/smoke-5.json" in html
+        assert "current vs previous run" not in html, \
+            "promoted current run was compared against itself"
+        print("  PASS: --current promotes a v1 result file")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_baseline_v1_path_is_promoted():
+    """--baseline <path> also reads its file directly: a v1 baseline must be
+    promoted or the comparison has no baseline values at all."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        cur = os.path.join(tmpdir, "results", "openms", "smoke-6.json")
+        base = os.path.join(tmpdir, "elsewhere", "smoke-5.json")
+        _write_v1_smoke(cur, "6", "2026-08-02T00:00:00Z", 2.5)
+        _write_v1_smoke(base, "5", "2026-08-01T00:00:00Z", 1.5)
+        html = _render_cmd_html(os.path.join(tmpdir, "results"), cur, base)
+        row = re.search(r"<tr><td class='mono'>stage\.comet\.wall_time_s</td>"
+                        r"(.*?)</tr>", html, re.S)
+        assert row, "no comparison row for the comet stage"
+        cells = re.findall(r"<td class='num'>(.*?)</td>", row.group(1))
+        assert cells[:2] == ["1.5s", "2.5s"], cells
+        assert "elsewhere/smoke-5.json" in html, "baseline source label was lost"
+        print("  PASS: --baseline <path> promotes a v1 result file")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def test_promote_v1_carries_file_reference():
     """load_results records _file before v1 promotion; the promoted run must
     keep it. Without this, every promoted v1 run renders with an empty source
@@ -2336,6 +2406,8 @@ def main():
         test_normalize_openswath_package_provenance,
         test_package_run_excluded_from_sha_ancestry,
         test_current_run_never_its_own_baseline,
+        test_current_v1_file_is_promoted,
+        test_baseline_v1_path_is_promoted,
         test_promote_v1_carries_file_reference,
         test_load_results_finds_nested_ci_artifact_layout,
         test_build_history_series_groups_by_benchmark_dataset_runtime,
