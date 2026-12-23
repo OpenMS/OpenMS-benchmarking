@@ -8,6 +8,8 @@
 #
 # Offline: curl is replaced by a stub that records the call and fails, so no
 # dataset is downloaded. A run that gets past the check stops at the stub.
+# When a case sets FAKE_HYE_FASTA, the stub serves that file for the HYE FASTA
+# request only, so the run gets one step further: to the first mzML download.
 set -euo pipefail
 IFS=$'\n\t'
 
@@ -15,6 +17,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BENCH_DIR="$(cd "$HERE/.." && pwd)"
 SCRIPT="$BENCH_DIR/benchmark/prepare_pxd028735_inputs.sh"
 SOCE_REL="doc/pyopenms/src/data/18Protein_SoCe_Tr_detergents_trace.fasta"
+# sha256sum_file: sha256sum, or shasum -a 256 where sha256sum is missing (#77).
+# shellcheck source=../benchmark/portable_shell.sh
+source "$BENCH_DIR/benchmark/portable_shell.sh"
 
 if [[ ! -f "$SCRIPT" ]]; then
   echo "ERROR: cannot find $SCRIPT" >&2
@@ -24,11 +29,24 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# curl stub: record that a download was attempted, then fail like a network error.
+# curl stub: record that a download was attempted, then fail like a network
+# error. Exception: with FAKE_HYE_FASTA set, the HYE FASTA request is answered
+# with a copy of that file. The script calls `curl ... -o <out> <url>`.
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/curl" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "${CURL_CALLS:?}"
+out="" url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    *) url="$1"; shift ;;  # the URL is the last argument
+  esac
+done
+if [[ -n "${FAKE_HYE_FASTA:-}" && "$url" == */ProteoBenchFASTA_MixedSpecies_HYE.fasta ]]; then
+  cp "$FAKE_HYE_FASTA" "$out"
+  exit 0
+fi
 exit 7
 SH
 chmod +x "$TMP/bin/curl"
@@ -83,7 +101,7 @@ make_case mismatch "$FAKE"
 run_case mismatch "$SCRIPT"
 check mismatch "exits 3" "$([[ $rc -eq 3 ]]; echo $?)"
 check mismatch "reports the sha256 mismatch" "$(grep -q 'sha256 mismatch' "$TMP/mismatch/stderr"; echo $?)"
-check mismatch "prints the actual hash" "$(grep -q "actual   $(sha256sum "$TMP/mismatch/openms/$SOCE_REL" | cut -d' ' -f1)" "$TMP/mismatch/stderr"; echo $?)"
+check mismatch "prints the actual hash" "$(grep -q "actual   $(sha256sum_file "$TMP/mismatch/openms/$SOCE_REL" | cut -d' ' -f1)" "$TMP/mismatch/stderr"; echo $?)"
 check mismatch "downloads nothing" "$([[ ! -s "$TMP/mismatch/curl_calls" ]]; echo $?)"
 check mismatch "creates no output directory" "$([[ ! -e "$TMP/mismatch/out" ]]; echo $?)"
 
@@ -97,7 +115,7 @@ check missing "reports the missing FASTA" "$(grep -q 'missing S. cellulosum FAST
 # first download. The real FASTA is not available offline, so this case runs
 # a copy of the script whose pinned hash is the fake FASTA's.
 make_case match "$FAKE"
-FAKE_SHA="$(sha256sum "$TMP/match/openms/$SOCE_REL" | cut -d' ' -f1)"
+FAKE_SHA="$(sha256sum_file "$TMP/match/openms/$SOCE_REL" | cut -d' ' -f1)"
 # The copy lives outside benchmark/, so HERE is pointed back at it as well.
 # Both edits go through one sed writing to a new file (no `sed -i`, whose
 # syntax differs between GNU and BSD/macOS sed).
@@ -113,6 +131,32 @@ fi
 run_case match "$TMP/prepare_matching.sh"
 check match "passes the check" "$(! grep -q 'sha256 mismatch' "$TMP/match/stderr"; echo $?)"
 check match "goes on to the first download" "$([[ -s "$TMP/match/curl_calls" ]]; echo $?)"
+
+# 4. With the HYE FASTA served, the script goes on to the run downloads, which
+# look up each run's pinned hash and size (#77: this lookup must work in
+# macOS's Bash 3.2, which has no associative arrays). The copy pins the
+# SoCe hash as in case 3, and the HYE hash and size to the fake HYE file's.
+make_case hye "$FAKE"
+printf '>sp|FAKEHYE1|FAKE_HUMAN Fake protein OS=Homo sapiens\nMKWVTFISLLFLFSSAYS\n' > "$TMP/hye/fake_hye.fasta"
+HYE_FAKE_SHA="$(sha256sum_file "$TMP/hye/fake_hye.fasta" | cut -d' ' -f1)"
+HYE_FAKE_SIZE="$(file_size "$TMP/hye/fake_hye.fasta")"
+sed -E \
+  -e "s/^SOCE_SHA256=\"[0-9a-f]{64}\"$/SOCE_SHA256=\"$FAKE_SHA\"/" \
+  -e "s/^HYE_SHA256=\"[0-9a-f]{64}\"$/HYE_SHA256=\"$HYE_FAKE_SHA\"/" \
+  -e "s/^HYE_SIZE=[0-9]+$/HYE_SIZE=$HYE_FAKE_SIZE/" \
+  -e "s#^HERE=.*#HERE=\"$BENCH_DIR/benchmark\"#" \
+  "$SCRIPT" > "$TMP/prepare_hye.sh"
+if ! grep -q "^SOCE_SHA256=\"$FAKE_SHA\"$" "$TMP/prepare_hye.sh" \
+   || ! grep -q "^HYE_SHA256=\"$HYE_FAKE_SHA\"$" "$TMP/prepare_hye.sh" \
+   || ! grep -q "^HYE_SIZE=$HYE_FAKE_SIZE$" "$TMP/prepare_hye.sh" \
+   || ! grep -qF "HERE=\"$BENCH_DIR/benchmark\"" "$TMP/prepare_hye.sh"; then
+  echo "ERROR: could not repin SOCE_SHA256 / HYE_SHA256 / HYE_SIZE / HERE in the script copy" >&2
+  exit 2
+fi
+FAKE_HYE_FASTA="$TMP/hye/fake_hye.fasta" run_case hye "$TMP/prepare_hye.sh"
+check hye "saves the HYE FASTA" "$(cmp -s "$TMP/hye/fake_hye.fasta" "$TMP/hye/out/ProteoBenchFASTA_MixedSpecies_HYE.fasta"; echo $?)"
+check hye "then requests run A" "$(grep -q 'LFQ_Orbitrap_DDA_Condition_A_Sample_Alpha_01.mzML.gz' "$TMP/hye/curl_calls"; echo $?)"
+check hye "prints run A's pinned size" "$(grep -qF '[download] LFQ_Orbitrap_DDA_Condition_A_Sample_Alpha_01.mzML.gz (478111386 bytes)' "$TMP/hye/stdout"; echo $?)"
 
 total=$((passed + failed))
 echo
