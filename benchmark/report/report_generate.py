@@ -1498,7 +1498,7 @@ def _resolve_baseline_ref(ref, openms_runs, results_dir):
         with open(ref, encoding="utf-8") as fh:
             data = json.load(fh)
         data["_file"] = os.path.relpath(ref, results_dir).replace(os.sep, "/")
-        return data
+        return _promote_v1(data)
     sys.exit(f"--baseline {ref!r}: no stored run id, SHA or file matches")
 
 
@@ -1511,6 +1511,7 @@ def render_cmd(args):
         with open(args.current, encoding="utf-8") as fh:
             current = json.load(fh)
         current["_file"] = os.path.relpath(args.current, results_dir).replace(os.sep, "/")
+        current = _promote_v1(current)
     else:
         current = openms_runs[-1]
     if args.baseline:
