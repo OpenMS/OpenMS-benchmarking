@@ -578,7 +578,10 @@ def _stage_rows(stages):
     rows = ""
     for st in stages:
         cls = status_class(st.get("status", ""))
-        req = "required" if st.get("required") else "optional"
+        # Match the fail-closed default used by the Status card's regression check: a stage
+        # with no `required` key is treated as required, so the row label stays consistent
+        # with how a missing-flag pass -> fail flip is reported.
+        req = "required" if st.get("required", True) else "optional"
         reason = st.get("reason") or ""
         reason = f'<span class="dim"> — {html.escape(reason)}</span>' if reason else ""
         rows += (
@@ -1012,9 +1015,27 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
         if baseline:
             cur_c = _flat_compare(current)
             base_c = _flat_compare(baseline)
+            # Only required stages count as regressions. An optional stage that
+            # flips pass -> skipped/fail is expected (e.g. run_smoke_benchmark.sh
+            # records percolator as skipped when the small fixture produces too
+            # few PSMs) and must not be reported. A stage is treated as required
+            # here only when both runs mark it required; a change in the required
+            # flag itself is not what this status card is reporting.
+            #
+            # A stage with no `required` key is treated as required (fail-closed).
+            # Legacy v1 results promoted to v2 do not carry the flag, and
+            # defaulting unflagged stages to optional would silently hide
+            # regressions on them. Only an explicit `required: false` from a
+            # runner (as benchmark/run_smoke_benchmark.sh writes for percolator)
+            # opts a stage out of regression counting.
+            cur_required = {s.get("name"): s.get("required", True) for s in _stages(current)}
+            base_required = {s.get("name"): s.get("required", True) for s in _stages(baseline)}
             regressed = []
             for key in shared:
                 if key.startswith("stage.") and key.endswith(".status"):
+                    stage_name = key[len("stage."):-len(".status")]
+                    if not (cur_required.get(stage_name) and base_required.get(stage_name)):
+                        continue
                     if cur_c.get(key) != "pass" and base_c.get(key) == "pass":
                         regressed.append(key)
             if regressed:
