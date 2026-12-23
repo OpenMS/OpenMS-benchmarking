@@ -223,8 +223,9 @@ branch, whose tip the nightly workflow re-fetches right before pushing.
 `benchmark/report/report_generate.py` has two stages: `normalize` converts a
 raw result into the common schema, adding run metadata the runner cannot know
 (build wall time, ccache state, run id); `render` discovers all stored
-results, compares the most recent OpenMS run against the previous one
-(`--current` picks a specific run) and writes one self-contained HTML report.
+results, compares the most recent OpenMS run against the previous run of the
+same benchmark and dataset (`--current` picks a specific run, `--baseline`
+overrides the selection) and writes one self-contained HTML report.
 The generator is benchmark-agnostic: it renders whatever metrics the current
 run and the baseline actually share, and detects regressions (required-stage
 pass -> fail).

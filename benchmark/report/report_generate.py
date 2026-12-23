@@ -260,6 +260,17 @@ def _dataset(result):
     return _identity(result).get("dataset", "unknown")
 
 
+def _dataset_identity(result):
+    """Return the dataset label, or '' when the run has no usable dataset identity.
+
+    A missing or 'unknown' label is absence of information, not a dataset that
+    another run can match: legacy and v1-promoted results must not silently
+    permit cross-dataset comparisons.
+    """
+    dataset = _dataset(result)
+    return "" if dataset in ("", "unknown") else dataset
+
+
 def _stages(result):
     """Return the stages list from a v2 result."""
     return _performance(result).get("stages", [])
@@ -460,14 +471,19 @@ def _sha_is_ancestor(base_sha, head_sha):
 
 
 def pick_baseline(current, openms_runs, use_sha_ancestry=True):
-    """The stored baseline = the previous OpenMS run of the same benchmark.
+    """The stored baseline = the previous OpenMS run of the same benchmark and dataset.
 
-    Default: prefer the latest stored run of the same benchmark whose OpenMS
+    Only runs whose dataset identity equals the current run's are candidates:
+    measurements from different datasets are not comparable, and a missing or
+    'unknown' dataset label is never treated as a match (the report then has no
+    comparable baseline instead of a silently cross-dataset comparison).
+
+    Default: prefer the latest candidate whose OpenMS
     version is an *ancestor* of the current run's version (resolved via the
     GitHub compare API, cached per render), so the comparison stays meaningful
     even when newer unrelated runs exist. When no ancestor run is known, or
     ancestry cannot be resolved (offline, rate-limited, unknown SHAs), fall
-    back to the timestamp rule: the latest run of the same benchmark with
+    back to the timestamp rule: the latest candidate with
     run_at < current's (or simply the latest other run when run_at is
     missing). use_sha_ancestry=False (--no-sha-baseline) skips the ancestry
     step entirely.
@@ -475,9 +491,13 @@ def pick_baseline(current, openms_runs, use_sha_ancestry=True):
     if not openms_runs:
         return None
     cur_bench = _benchmark_name(current)
-    same_bench = [r for r in openms_runs
-                  if _benchmark_name(r) == cur_bench and r is not current]
-    if not same_bench:
+    cur_dataset = _dataset_identity(current)
+    if not cur_dataset:
+        return None
+    candidates = [r for r in openms_runs
+                  if _benchmark_name(r) == cur_bench and r is not current
+                  and _dataset_identity(r) == cur_dataset]
+    if not candidates:
         return None
 
     if use_sha_ancestry:
@@ -489,7 +509,7 @@ def pick_baseline(current, openms_runs, use_sha_ancestry=True):
         if _runtime_source(current) == "package":
             use_sha_ancestry = False
         if use_sha_ancestry and cur_sha and cur_sha != "unknown":
-            ancestors = [r for r in same_bench
+            ancestors = [r for r in candidates
                          if _runtime_source(r) == "source"
                          and _sha_is_ancestor(_software_version(r), cur_sha)]
             if ancestors:
@@ -497,11 +517,11 @@ def pick_baseline(current, openms_runs, use_sha_ancestry=True):
                 return ancestors[-1]
 
     cur_at = _run_at(current)
-    same_bench.sort(key=lambda r: _run_at(r))
+    candidates.sort(key=lambda r: _run_at(r))
     if not cur_at:
-        return same_bench[-1]
-    before = [r for r in same_bench if _run_at(r) < cur_at]
-    return before[-1] if before else same_bench[-1]
+        return candidates[-1]
+    before = [r for r in candidates if _run_at(r) < cur_at]
+    return before[-1] if before else candidates[-1]
 
 
 # ---------------------------------------------------------------------------
@@ -965,8 +985,15 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
                 f"(current = <b>{esc(_cache(current))}</b>, baseline = "
                 f"<b>{esc(_cache(baseline))}</b>), so the build-time Δ reflects "
                 "the ccache state, not a code change.</div>")
+        dataset_note = ""
+        if _dataset_identity(current) != _dataset_identity(baseline):
+            dataset_note = (
+                '<div class="note">⚠ Dataset differs between the two runs '
+                f"(current = <b>{esc(_dataset(current))}</b>, baseline = "
+                f"<b>{esc(_dataset(baseline))}</b>), so the Δ compares "
+                "different datasets.</div>")
         comp_section = f"""
-        <div class="card"><h2>Comparison <span class="sub">— current vs previous run</span></h2><div class="inner">
+        <div class="card"><h2>Comparison <span class="sub">— current vs previous run · {esc(_dataset(current))}</span></h2><div class="inner">
           <table>
             <thead><tr><th>Metric</th><th class="num">Baseline<br><span class="dim">{esc(_run_id(baseline))}</span></th>
             <th class="num">Current<br><span class="dim">{esc(_run_id(current))}</span></th>
@@ -974,9 +1001,34 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
             <tbody>{rows}</tbody>
           </table>
 {'          ' + cache_note if cache_note else ''}
-          <div class="note">Baseline = previous OpenMS run of the same benchmark
-          ({esc(baseline.get('_file', ''))}). Only metrics present in both runs are
+{'          ' + dataset_note if dataset_note else ''}
+          <div class="note">Baseline = previous OpenMS run of the same benchmark and
+          dataset ({esc(baseline.get('_file', ''))}, dataset
+          {esc(_dataset(baseline))}). Only metrics present in both runs are
           compared.</div>
+        </div></div>"""
+    else:
+        # A comparison that cannot be made is stated explicitly when there are
+        # runs of the same benchmark: silence would hide that a baseline was
+        # rejected because of a dataset mismatch or an unknown dataset.
+        cur_file = current.get("_file")
+        other_runs = [r for r in openms_runs
+                      if r is not current and r.get("_file") != cur_file
+                      and _benchmark_name(r) == _benchmark_name(current)]
+        if other_runs:
+            if not _dataset_identity(current):
+                reason = ("this run has no dataset identity "
+                          f"(<b>{esc(_dataset(current))}</b>), so it cannot be "
+                          "matched against stored runs")
+            else:
+                seen = ", ".join(sorted({_dataset(r) for r in other_runs}))
+                reason = ("stored runs of this benchmark use a different dataset "
+                          f"(<b>{esc(seen)}</b>)")
+            comp_section = f"""
+        <div class="card"><h2>Comparison <span class="sub">— no comparable baseline</span></h2><div class="inner">
+          <div class="note">No comparable baseline for dataset
+          <b>{esc(_dataset(current))}</b>: {reason}. A baseline is only selected
+          from the same dataset.</div>
         </div></div>"""
 
     # ----- historical trends (one card per benchmark/dataset/runtime series) -
