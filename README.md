@@ -360,8 +360,10 @@ definition -> runner -> raw JSON -> normalization -> stored result -> report
 ### Validation
 
 `benchmark/validate_definitions.py` checks that every definition is valid
-JSON, that ids are unique, and that every referenced runner, fixture and
-normalization file exists:
+JSON, that ids are unique, that `name` and `runner` are present, and that
+every referenced runner, fixture and normalization file exists inside the
+repository. The normalization function must be defined at the top level of its
+script. Use `"runner": null` for a definition that has no runner:
 
 ```bash
 python3 benchmark/validate_definitions.py
