@@ -61,6 +61,7 @@ jobs:
             benchmark/test_recover_nightly_results.py \
             benchmark/test_runner_timestamps.py \
             benchmark/test_validate_ci_test_coverage.py \
+            benchmark/test_validate_definitions.py \
             benchmark/report/test_generic_renderer.py \
             benchmark/report/test_v2_schema.py; do
             echo "== python $f"
