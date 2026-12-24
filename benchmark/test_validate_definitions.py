@@ -178,8 +178,10 @@ class ValidateDefinitionsTest(unittest.TestCase):
         self.assert_valid()
 
     def test_normalization_must_be_an_object(self):
-        self.define(normalization="benchmark/report.py")
-        self.assert_error("'normalization' must be an object")
+        for value in ("benchmark/report.py", [], False, 0, "", None):
+            with self.subTest(value=value):
+                self.define(normalization=value)
+                self.assert_error("'normalization' must be an object")
 
     def test_missing_normalization_script_fails(self):
         self.define(
@@ -238,6 +240,12 @@ class ValidateDefinitionsTest(unittest.TestCase):
                 with self.subTest(field=field, path=path):
                     self.define_path(field, path)
                     self.assert_error(f"{field} path is outside the repository")
+
+    def test_unresolvable_paths_fail(self):
+        for field in ("runner", "fixture", "normalization script"):
+            with self.subTest(field=field):
+                self.define_path(field, "benchmark/run\0_demo.sh")
+                self.assert_error(f"{field} path cannot be resolved")
 
     def test_absolute_paths_fail(self):
         for field in ("runner", "fixture", "normalization script"):

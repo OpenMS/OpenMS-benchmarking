@@ -31,9 +31,15 @@ def resolve_repo_path(repo_root, path):
         return None, "must be a non-empty string"
     if os.path.isabs(path):
         return None, "must be relative to the repository root"
+    # Whether realpath raises on a NUL depends on the platform, so check it here.
+    if '\0' in path:
+        return None, "cannot be resolved (embedded NUL)"
     # realpath also resolves symlinks, so a link cannot lead outside either.
     root = os.path.realpath(repo_root)
-    resolved = os.path.realpath(os.path.join(root, path))
+    try:
+        resolved = os.path.realpath(os.path.join(root, path))
+    except (OSError, ValueError) as e:
+        return None, f"cannot be resolved ({e})"
     try:
         inside = os.path.commonpath([root, resolved]) == root
     except ValueError:  # different drives on Windows
@@ -120,7 +126,7 @@ def validate_definitions(definitions_dir):
                 errors.append(f"{filename}: fixture not found: {fixture}")
         
         # Check normalization script and function exist
-        norm = data.get('normalization') or {}
+        norm = data.get('normalization', {})
         if not isinstance(norm, dict):
             errors.append(f"{filename}: 'normalization' must be an object")
         elif 'script' in norm:
