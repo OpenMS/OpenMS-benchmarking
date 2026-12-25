@@ -617,14 +617,78 @@ def test_boolean_metrics_render_categorical_deltas():
                       cmp_html, re.S)
         assert m and "+50.0%" in m.group(1), "numeric metric lost its numeric delta"
 
-        # Reference results: bool rows get no numeric delta cell, numbers do.
+        # Reference results: bool rows get a categorical delta cell, not a
+        # numeric one, and the cell exists so the row matches the header.
         m = re.search(r"<tr><td>features_match</td>(.*?)</tr>", html_content, re.S)
         assert m, "features_match reference row not found"
         assert "-1.0" not in m.group(1) and "-100.0%" not in m.group(1)
-        assert "→" not in m.group(1)
+        assert "True → False" in m.group(1)
         m = re.search(r"<tr><td>score</td>(.*?)</tr>", html_content, re.S)
         assert m and "+2.0" in m.group(1), "numeric reference metric lost its numeric delta"
         print("  PASS: bool metrics render categorical deltas")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_reference_results_delta_column_alignment():
+    """Reference table: delta cells exist exactly when the header has a Δ column."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        run = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "v1"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {"stages": []},
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(run, f)
+        openms_runs, _ = load_results(tmpdir)
+
+        def reference_card(tool_results):
+            out_path = os.path.join(tmpdir, "report.html")
+            import datetime as _dt
+            render(openms_runs[-1], None, openms_runs, tool_results, out_path,
+                   _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+            with open(out_path, encoding="utf-8") as f:
+                page = f.read()
+            start = page.index("<h2>Reference results")
+            return page[start:page.index("</table>", start)]
+
+        def column_counts(card_html):
+            head = re.search(r"<thead>(.*?)</thead>", card_html, re.S).group(1)
+            counts = [len(re.findall(r"<th", head))]
+            body = re.search(r"<tbody>(.*?)</tbody>", card_html, re.S).group(1)
+            for row in re.findall(r"<tr>(.*?)</tr>", body, re.S):
+                counts.append(len(re.findall(r"<td", row)))
+            return counts
+
+        # One tool result: no Δ header, no self-delta cells, counts agree.
+        one_tool = [{"_file": "tools/a.json", "tool": {"name": "ProteoBench", "version": "1"},
+                     "identity": {"dataset": "test"}, "run": {"run_id": "a"},
+                     "metrics": {"note_metric": "hello", "score": 1.5}}]
+        card = reference_card(one_tool)
+        assert "Δ" not in card, "single tool result should not get a Δ header"
+        assert "+0.0%" not in card, "single tool result got a self-delta cell"
+        counts = column_counts(card)
+        assert len(set(counts)) == 1, f"header/body column counts disagree: {counts}"
+
+        # Two tool results: every row matches the Δ header, categorical rows
+        # render a categorical delta instead of being one cell short.
+        two_tools = one_tool + [
+            {"_file": "tools/b.json", "tool": {"name": "ProteoBench", "version": "1"},
+             "identity": {"dataset": "test"}, "run": {"run_id": "b"},
+             "metrics": {"note_metric": "world", "score": 3.0}}]
+        card = reference_card(two_tools)
+        assert "Δ" in card, "two tool results should get a Δ header"
+        counts = column_counts(card)
+        assert len(set(counts)) == 1, f"header/body column counts disagree: {counts}"
+        m = re.search(r"<tr><td>note_metric</td>(.*?)</tr>", card, re.S)
+        assert m and "hello → world" in m.group(1), "categorical row lost its delta cell"
+        m = re.search(r"<tr><td>score</td>(.*?)</tr>", card, re.S)
+        assert m and "+1.5" in m.group(1), "numeric row lost its numeric delta"
+        print("  PASS: reference results delta column matches header")
     finally:
         shutil.rmtree(tmpdir)
 
@@ -2384,6 +2448,7 @@ def main():
         test_flat_compare_empty_sections,
         test_smoke_comparison_shows_stage_data,
         test_boolean_metrics_render_categorical_deltas,
+        test_reference_results_delta_column_alignment,
         test_stage_regression_detection,
         test_optional_stage_skip_is_not_regression,
         test_unflagged_stages_still_detect_regression,
