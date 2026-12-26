@@ -286,6 +286,57 @@ def test_shell_exclusion_policy():
     print("PASS: shell exclusions require reasons and cannot duplicate CI entries")
 
 
+def test_tests_outside_list_steps_are_fatal():
+    workflow_text = f"""
+jobs:
+  tests:
+    steps:
+      - name: Check test list coverage
+        run: python tests/validate_ci_test_coverage.py
+      - name: Check shell syntax
+        run: for f in benchmark/*.sh tests/*.sh; do bash -n "$f"; done
+      - name: {guard.PYTHON_WORKFLOW_STEP}
+        run: python benchmark/test_listed.py
+      - name: Run report tests
+        run: python docs/report/test_report.py
+      - name: Run extra shell test
+        run: |
+          set -euo pipefail
+          bash ./tests/test_extra.sh
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        workflow = Path(tmp) / "workflow.yml"
+        workflow.write_text(workflow_text, encoding="utf-8")
+        with mock.patch.object(guard, "WORKFLOW", workflow):
+            assert guard.tests_in_other_steps() == [
+                ("Run report tests", "docs/report/test_report.py"),
+                ("Run extra shell test", "tests/test_extra.sh"),
+            ]
+            stderr = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(stderr):
+                    guard.main()
+            except SystemExit as exc:
+                assert exc.code == 2, exc.code
+            else:
+                raise AssertionError("expected guard configuration failure")
+    report = stderr.getvalue()
+    assert "docs/report/test_report.py in step 'Run report tests'" in report, report
+    assert "tests/test_extra.sh in step 'Run extra shell test'" in report, report
+    print("PASS: a test run outside the shared lists fails the guard")
+
+
+def test_python_scope_includes_docs():
+    nested = "docs/report/test_report.py"
+    assert guard._python_path_in_scope(nested)
+    assert not guard._python_path_in_scope("tests/test_report.py")
+    mismatches = guard.coverage_mismatches(
+        [nested], [], {}, guard._python_path_in_scope
+    )
+    assert mismatches["missing"] == [nested], mismatches
+    print("PASS: Python tests under docs/ must be listed")
+
+
 def main():
     test_shell_fixture_parser()
     test_python_fixture_parser()
@@ -294,6 +345,8 @@ def main():
     test_shell_mismatch_classes()
     test_shell_mismatch_exit_and_diagnostics()
     test_shell_exclusion_policy()
+    test_tests_outside_list_steps_are_fatal()
+    test_python_scope_includes_docs()
     print("\nAll CI test coverage guard tests passed.")
 
 
