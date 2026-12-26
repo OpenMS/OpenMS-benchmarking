@@ -591,8 +591,17 @@ def _stage_rows(stages):
             f"<td class='num'>{fmt_seconds(st.get('wall_time_s', 0))}</td>"
             f"<td class='num'>{st.get('cpu_time_s', 0):.2f} s</td>"
             f"<td class='num'>{fmt_bytes(st.get('peak_rss_kb', 0) * 1024)}</td>"
-            f"</tr>{reason}"
+            f"</tr>"
         )
+        # The reason belongs inside the table body as its own row: appending it
+        # after </tr> leaves a bare <span> between rows, which is invalid HTML
+        # and makes the browser's error recovery decide where it lands.
+        if reason:
+            rows += (
+                f"<tr class='reason-row'>"
+                f"<td></td><td colspan='4'>{reason}</td>"
+                f"</tr>"
+            )
     return rows
 
 
