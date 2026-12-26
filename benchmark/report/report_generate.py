@@ -912,8 +912,11 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
             cells = "".join(
                 f"<td class='num'>{esc(_fmt_metric(mk, v))}</td>" for v in vals
             )
-            if all(_is_numeric_value(v) for v in vals if v is not None):
-                cells += f"<td class='num'>{html.escape(fmt_delta(vals[-1], vals[0], True))}</td>"
+            if len(tool_results) > 1:
+                numeric = all(
+                    _is_numeric_value(v) for v in vals if v is not None
+                ) and any(v is not None for v in vals)
+                cells += f"<td class='num'>{html.escape(fmt_delta(vals[-1], vals[0], numeric))}</td>"
             trows += f"<tr><td>{esc(mk)}</td>{cells}</tr>"
         # Build tool metadata display
         tool_meta_rows = ""
