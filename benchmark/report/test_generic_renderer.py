@@ -2366,6 +2366,52 @@ def test_normalize_openswath_missing_required_defaults_true():
         shutil.rmtree(tmpdir)
 
 
+def test_stage_reason_renders_as_valid_table_row():
+    """A stage reason must render inside the table body as its own row.
+
+    The renderer used to append the reason <span> after the closing </tr>,
+    leaving a bare <span> between rows: invalid HTML, and the browser's error
+    recovery decided where it landed. It now renders as a colspan row inside
+    the tbody."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        v2 = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "abc"}},
+            "run": {"run_id": "1", "run_at": "2026-12-26", "cache": "warm"},
+            "performance": {
+                "stages": [
+                    {"name": "percolator", "required": False, "wall_time_s": 4.0,
+                     "cpu_time_s": 0.1, "peak_rss_kb": 50000,
+                     "status": "skipped", "reason": "too few PSMs"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(v2, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        out_path = os.path.join(tmpdir, "report.html")
+        import datetime as _dt
+        render(openms_runs[0], None, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 12, 26, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+
+        assert "too few PSMs" in html_content
+        assert "</tr><span" not in html_content, (
+            "reason span leaked outside the table row")
+        m = re.search(r"<tr class='reason-row'><td></td><td colspan='4'>(.*?)</td></tr>",
+                      html_content, re.S)
+        assert m, "reason row missing from the rendered report"
+        assert "too few PSMs" in m.group(1), "reason text must live in the colspan cell"
+        print("  PASS: stage reason renders as valid table row")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def main():
     print("Running generic renderer tests...\n")
     tests = [
@@ -2423,6 +2469,7 @@ def main():
         test_render_tool_versions_card,
         test_normalize_smoke_missing_required_defaults_true,
         test_normalize_openswath_missing_required_defaults_true,
+        test_stage_reason_renders_as_valid_table_row,
     ]
     passed = 0
     failed = 0
