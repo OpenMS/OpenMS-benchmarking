@@ -22,7 +22,7 @@ ENTRAPMENT_PREFIX = "ENTRAPMENT_"
 
 
 def write_fasta(path, entries):
-    with open(path, "w", newline="\n") as fh:
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
         for header, seq in entries:
             fh.write(f">{header}\n{seq}\n")
 
@@ -30,7 +30,7 @@ def write_fasta(path, entries):
 def read_entries(path):
     entries = []
     name, seq = None, []
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.rstrip("\r\n")
             if line.startswith(">"):
@@ -53,7 +53,7 @@ def target(accession, name, seq):
     return (f"sp|{accession}|{name}", seq)
 
 
-def run_generator(tmp, hye_entries, soce_entries, run_id="1"):
+def run_generator(tmp, hye_entries, soce_entries, run_id="1", env=None):
     hye = os.path.join(tmp, f"hye-{run_id}.fasta")
     soce_path = os.path.join(tmp, f"soce-{run_id}.fasta")
     out = os.path.join(tmp, f"out-{run_id}.fasta")
@@ -63,13 +63,13 @@ def run_generator(tmp, hye_entries, soce_entries, run_id="1"):
     proc = subprocess.run(
         [sys.executable, SCRIPT, "--hye", hye, "--soce", soce_path,
          "--out", out, "--summary", summary, "--force"],
-        capture_output=True, text=True)
+        capture_output=True, text=True, encoding="utf-8", env=env)
     return proc, out, summary
 
 
 def summary_dict(path):
     data = {}
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             key, _, value = line.rstrip("\n").partition("=")
             data[key] = value
@@ -269,12 +269,19 @@ def test_hye_target_entries_unchanged():
 def test_utf8_and_lf_output():
     """Both FASTA generators preserve UTF-8 headers and emit LF-only line endings."""
     with tempfile.TemporaryDirectory() as tmp:
+        non_utf8_env = os.environ.copy()
+        non_utf8_env.update({
+            "LC_ALL": "C",
+            "PYTHONUTF8": "0",
+            "PYTHONCOERCECLOCALE": "0",
+        })
+
         # 1. make_hye_entrapment_fasta.py
         hye = [
             ("sp|P02769|ALBU_BOVIN \u03b1-fetoprotein caf\u00e9", "MKWVTFISLL"),
         ]
         src = [soce("A9F596", "ACCA_SORC5", "MAASILPFEKPV")]
-        proc, out, summary = run_generator(tmp, hye, src)
+        proc, out, summary = run_generator(tmp, hye, src, env=non_utf8_env)
         assert proc.returncode == 0, proc.stderr
         with open(out, "rb") as fh:
             raw_hye = fh.read()
@@ -302,6 +309,8 @@ def test_utf8_and_lf_output():
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            env=non_utf8_env,
         )
         assert proc2.returncode == 0, proc2.stderr
         with open(out_path, "rb") as fh:
