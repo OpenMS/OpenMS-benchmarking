@@ -468,8 +468,8 @@ def pick_baseline(current, openms_runs, use_sha_ancestry=True):
     even when newer unrelated runs exist. When no ancestor run is known, or
     ancestry cannot be resolved (offline, rate-limited, unknown SHAs), fall
     back to the timestamp rule: the latest run of the same benchmark with
-    run_at < current's (or simply the latest other run when run_at is
-    missing). use_sha_ancestry=False (--no-sha-baseline) skips the ancestry
+    run_at < current's, or None when no run is known to be older (run_at may
+    be missing). use_sha_ancestry=False (--no-sha-baseline) skips the ancestry
     step entirely.
     """
     if not openms_runs:
@@ -498,10 +498,8 @@ def pick_baseline(current, openms_runs, use_sha_ancestry=True):
 
     cur_at = _run_at(current)
     same_bench.sort(key=lambda r: _run_at(r))
-    if not cur_at:
-        return same_bench[-1]
-    before = [r for r in same_bench if _run_at(r) < cur_at]
-    return before[-1] if before else same_bench[-1]
+    before = [r for r in same_bench if _run_at(r) and _run_at(r) < cur_at]
+    return before[-1] if before else None
 
 
 # ---------------------------------------------------------------------------
