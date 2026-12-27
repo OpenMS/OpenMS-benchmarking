@@ -266,6 +266,52 @@ def test_hye_target_entries_unchanged():
     print("PASS: HYE target entries unchanged and first in output")
 
 
+def test_utf8_and_lf_output():
+    """Both FASTA generators preserve UTF-8 headers and emit LF-only line endings."""
+    with tempfile.TemporaryDirectory() as tmp:
+        # 1. make_hye_entrapment_fasta.py
+        hye = [
+            ("sp|P02769|ALBU_BOVIN \u03b1-fetoprotein caf\u00e9", "MKWVTFISLL"),
+        ]
+        src = [soce("A9F596", "ACCA_SORC5", "MAASILPFEKPV")]
+        proc, out, summary = run_generator(tmp, hye, src)
+        assert proc.returncode == 0, proc.stderr
+        with open(out, "rb") as fh:
+            raw_hye = fh.read()
+        assert b"\r" not in raw_hye, "CR byte found in HYE FASTA output"
+        assert "\u03b1-fetoprotein caf\u00e9".encode("utf-8") in raw_hye
+        with open(summary, "rb") as fh:
+            assert b"\r" not in fh.read(), "CR byte found in summary output"
+
+        # 2. make_entrapment_fasta.py
+        target_path = os.path.join(tmp, "target.fasta")
+        ecoli_path = os.path.join(tmp, "ecoli.fasta")
+        out_path = os.path.join(tmp, "entrapment.fasta")
+        with open(target_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(">P02769 \u03b1-fetoprotein test\nMKWVTFISLL\n")
+        with open(ecoli_path, "w", encoding="utf-8", newline="\n") as fh:
+            for i in range(105):
+                fh.write(f">ECOLI_{i} \u03b2-protein {i}\nMAASILPFEKPV\n")
+        proc2 = subprocess.run(
+            [
+                sys.executable,
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_entrapment_fasta.py"),
+                "--target", target_path,
+                "--ecoli", ecoli_path,
+                "--out", out_path,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert proc2.returncode == 0, proc2.stderr
+        with open(out_path, "rb") as fh:
+            raw_ent = fh.read()
+        assert b"\r" not in raw_ent, "CR byte found in entrapment FASTA output"
+        assert "\u03b1-fetoprotein test".encode("utf-8") in raw_ent
+        assert "\u03b2-protein 0".encode("utf-8") in raw_ent
+    print("PASS: UTF-8 headers and LF-only output in both FASTA generators")
+
+
 def main():
     test_database_prefixed_soce_retained()
     test_bare_acc_name_contaminant_excluded()
@@ -278,6 +324,7 @@ def main():
     test_duplicate_output_identifiers_fail()
     test_deterministic_output()
     test_hye_target_entries_unchanged()
+    test_utf8_and_lf_output()
     print("\nAll make_hye_entrapment_fasta tests passed.")
 
 
