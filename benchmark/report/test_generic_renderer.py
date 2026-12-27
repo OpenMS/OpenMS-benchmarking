@@ -1004,6 +1004,11 @@ def test_formatter_helpers():
     assert fmt_seconds(3665.0) == "1h 01m 05s"
     assert fmt_bytes(149265170) == "142.4 MiB"
     assert fmt_bytes(41328 * 1024) == "40.4 MiB"
+    assert fmt_delta(5.0, 0.0, True) == "+5.000 (from 0)"
+    assert fmt_delta(-2.5, 0.0, True) == "-2.500 (from 0)"
+    assert fmt_delta(0.0, 5.0, True) == "-5.0 (-100.0%)"
+    assert fmt_delta(None, 5.0, True) == "—"
+    assert fmt_delta(5.0, None, True) == "—"
     print("  PASS: formatter helpers")
 
 
