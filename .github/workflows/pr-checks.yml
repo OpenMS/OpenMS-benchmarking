@@ -62,13 +62,11 @@ jobs:
             benchmark/test_runner_timestamps.py \
             benchmark/test_validate_ci_test_coverage.py \
             benchmark/report/test_generic_renderer.py \
-            benchmark/report/test_v2_schema.py; do
+            benchmark/report/test_v2_schema.py \
+            docs/prose-sage-pxd028735/test_reproduce_and_bundle.py; do
             echo "== python $f"
             python "$f"
           done
-
-      - name: Run ProSE vs Sage verification tests
-        run: python docs/prose-sage-pxd028735/test_reproduce_and_bundle.py
 
       - name: Run shell contract tests
         shell: bash

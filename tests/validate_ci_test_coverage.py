@@ -3,9 +3,13 @@
 
 The guard compares tracked test files with the explicit test lists in
 ``.github/workflows/pr-checks.yml``. It covers both Python tests under
-``benchmark/`` and shell contract tests at any depth under ``benchmark/`` or
-``tests/``. A new test therefore turns CI red until it is either listed in
-the workflow or deliberately excluded below with a reason.
+``benchmark/``, ``docs/`` or ``tests/`` and shell contract tests at any depth
+under ``benchmark/`` or ``tests/``. A new test therefore turns CI red until it
+is either listed in the workflow or deliberately excluded below with a reason.
+
+A test may only run from the two list steps. A step that runs a test file
+on its own is a configuration error, because tools that read the lists would
+not see it.
 
 This script never runs tests. The workflow is parsed with PyYAML. Only
 ``jobs`` is read because YAML 1.1 loads the top level ``on`` key as boolean
@@ -32,10 +36,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pr-checks.yml"
 PYTHON_WORKFLOW_STEP = "Run Python test suites"
 SHELL_WORKFLOW_STEP = "Run shell contract tests"
-PYTHON_SCOPE_DIR = "benchmark"
+PYTHON_SCOPE_DIRS = ("benchmark", "docs", "tests")
 SHELL_SCOPE_DIRS = ("benchmark", "tests")
 SHELL_OPERATOR_RE = re.compile(r"[|&;<>`$()]")
 SHELL_PATH_SYNTAX_RE = re.compile(r"[*?\[\]{}'\"]")
+TEST_FILE_RE = re.compile(r"test_[^/]*\.(?:py|sh)")
+COMMAND_SPLIT_RE = re.compile(r"&&|\|\||[;|]")
+TRAILING_COMMENT_RE = re.compile(r"(?:^|\s)#.*$")
+INTERPRETERS = ("python", "python3", "bash", "sh")
+TEST_RUNNER_MODULES = ("unittest", "pytest")
 
 # Deliberate exclusions: tracked test files intentionally omitted from the
 # lightweight PR CI. Each entry must have a nonempty reason. Exclusions are
@@ -72,10 +81,10 @@ def _git_ls_files(scope_dirs):
 
 
 def discovered_python_tests():
-    """Tracked test_*.py files under benchmark/, including nested paths."""
+    """Tracked test_*.py files under benchmark/, docs/ or tests/, including nested paths."""
     return sorted(
         path
-        for path in _git_ls_files((PYTHON_SCOPE_DIR,))
+        for path in _git_ls_files(PYTHON_SCOPE_DIRS)
         if path.endswith(".py")
         and Path(path).name.startswith("test_")
         and (REPO_ROOT / path).is_file()
@@ -117,6 +126,53 @@ def _named_step(name):
     if len(matches) > 1:
         fatal(f"more than one step named {name!r} in {WORKFLOW.name}")
     return matches[0]
+
+
+def _tests_run_by(command):
+    """Return the tests one shell command runs: test file paths, or the
+    command itself when it starts a test runner that discovers tests."""
+    words = [word.strip("'\"") for word in command.split()]
+    if not words:
+        return []
+    if words[0] == "pytest":
+        return [command.strip()]
+    if words[0] not in INTERPRETERS:
+        return []
+    args = words[1:]
+    if words[0] in ("bash", "sh") and "-n" in args:
+        # a syntax check reads the file but does not run it
+        return []
+    if "-m" in args[:-1] and args[args.index("-m") + 1] in TEST_RUNNER_MODULES:
+        return [command.strip()]
+    return [
+        _normalize_workflow_path(arg)
+        for arg in args
+        if TEST_FILE_RE.fullmatch(Path(arg).name)
+    ]
+
+
+def tests_in_other_steps():
+    """Return (step name, test) for tests run outside the two list steps.
+
+    A test is a test file passed to python or bash, or a pytest / unittest
+    command, which would discover tests the lists never name. Comments
+    (whole-line or at the end of a line) are skipped, as are ``bash -n``
+    syntax checks, and a path that is only mentioned (for example in an
+    echo) is not a test run.
+    """
+    found = []
+    for step in _workflow_steps():
+        if not isinstance(step, dict):
+            continue
+        name = step.get("name")
+        run = step.get("run")
+        if name in (PYTHON_WORKFLOW_STEP, SHELL_WORKFLOW_STEP) or not isinstance(run, str):
+            continue
+        for line in run.splitlines():
+            line = TRAILING_COMMENT_RE.sub("", line)
+            for command in COMMAND_SPLIT_RE.split(line):
+                found.extend((name, test) for test in _tests_run_by(command))
+    return found
 
 
 def configured_python_tests():
@@ -228,7 +284,9 @@ def _normalize_workflow_path(path):
 
 
 def _python_path_in_scope(path):
-    return path.startswith(f"{PYTHON_SCOPE_DIR}/") and path.endswith(".py")
+    return path.startswith(tuple(f"{d}/" for d in PYTHON_SCOPE_DIRS)) and path.endswith(
+        ".py"
+    )
 
 
 def _shell_path_in_scope(path):
@@ -320,6 +378,14 @@ def _report_group(language, expected, configured, exclusions, mismatches, step_n
 def main():
     _validate_exclusions(EXCLUDED_TESTS, "EXCLUDED_TESTS")
     _validate_exclusions(EXCLUDED_SHELL_TESTS, "EXCLUDED_SHELL_TESTS")
+
+    outside = tests_in_other_steps()
+    if outside:
+        steps = "; ".join(f"{test} in step {name!r}" for name, test in outside)
+        fatal(
+            f"test run outside the shared lists: {steps}; move it into "
+            f"{PYTHON_WORKFLOW_STEP!r} or {SHELL_WORKFLOW_STEP!r}"
+        )
 
     python_expected = discovered_python_tests()
     python_configured = configured_python_tests()
