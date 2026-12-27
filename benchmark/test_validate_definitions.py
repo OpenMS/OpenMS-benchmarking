@@ -151,9 +151,11 @@ class ValidateDefinitionsTest(unittest.TestCase):
                 self.define(runner=value)
                 self.assert_error("runner script not found")
 
-    def test_empty_runner_fails(self):
-        self.define(runner="")
-        self.assert_error("runner path must be a non-empty string")
+    def test_runner_must_be_a_non_empty_string(self):
+        for value in ("", 123):
+            with self.subTest(value=value):
+                self.define(runner=value)
+                self.assert_error("runner path must be a non-empty string")
 
     # fixtures
 
@@ -236,7 +238,7 @@ class ValidateDefinitionsTest(unittest.TestCase):
     def test_paths_leaving_the_repository_fail(self):
         for field in ("runner", "fixture", "normalization script"):
             name = "outside.py" if field == "normalization script" else "outside.sh"
-            for path in (f"../{name}", f"benchmark/../../{name}"):
+            for path in (f"../{name}", f"benchmark/../../{name}", f"../repo-old/{name}"):
                 with self.subTest(field=field, path=path):
                     self.define_path(field, path)
                     self.assert_error(f"{field} path is outside the repository")
@@ -246,6 +248,12 @@ class ValidateDefinitionsTest(unittest.TestCase):
             with self.subTest(field=field):
                 self.define_path(field, "benchmark/run\0_demo.sh")
                 self.assert_error(f"{field} path cannot be resolved")
+
+    def test_file_with_trailing_slash_fails(self):
+        for field in ("runner", "fixture", "normalization script"):
+            with self.subTest(field=field):
+                self.define_path(field, "benchmark/report.py/")
+                self.assert_error("not found: benchmark/report.py/")
 
     def test_absolute_paths_fail(self):
         for field in ("runner", "fixture", "normalization script"):

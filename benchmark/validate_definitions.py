@@ -46,7 +46,8 @@ def resolve_repo_path(repo_root, path):
         inside = False
     if not inside:
         return None, "is outside the repository"
-    return resolved, None
+    # Not the resolved path: realpath also accepts "file/" and "missing/../file".
+    return os.path.join(root, path), None
 
 
 def has_top_level_function(script_path, name):
