@@ -205,8 +205,14 @@ def main():
               file=sys.stderr)
         return 2
 
-    hye = read_entries(args.hye)
-    soce = read_entries(args.soce)
+    inputs = []
+    for path in (args.hye, args.soce):
+        try:
+            inputs.append(read_entries(path))
+        except UnicodeDecodeError as e:
+            print(f"ERROR: input not readable: {path}: {e}", file=sys.stderr)
+            return 2
+    hye, soce = inputs
     if not hye or not soce:
         print("ERROR: empty input FASTA (hye=%d, soce=%d entries)"
               % (len(hye), len(soce)), file=sys.stderr)

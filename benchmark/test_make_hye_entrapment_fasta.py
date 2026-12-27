@@ -16,9 +16,19 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "make_hye_entrapment_fasta.py")
+ENTRAPMENT_SCRIPT = os.path.join(HERE, "make_entrapment_fasta.py")
 
 SO_OS = "OS=Sorangium cellulosum (strain So ce56)"
 ENTRAPMENT_PREFIX = "ENTRAPMENT_"
+CRLF_SITECUSTOMIZE = """\
+import builtins
+real_open = open
+def crlf_open(file, mode="r", *args, newline=None, **kwargs):
+    if newline is None and mode == "w":
+        newline = "\\r\\n"
+    return real_open(file, mode, *args, newline=newline, **kwargs)
+builtins.open = crlf_open
+"""
 
 
 def write_fasta(path, entries):
@@ -274,7 +284,11 @@ def test_utf8_and_lf_output():
             "LC_ALL": "C",
             "PYTHONUTF8": "0",
             "PYTHONCOERCECLOCALE": "0",
+            "PYTHONPATH": tmp,
         })
+        # Text writes default to CRLF in the generators, as on Windows.
+        with open(os.path.join(tmp, "sitecustomize.py"), "w", encoding="utf-8") as fh:
+            fh.write(CRLF_SITECUSTOMIZE)
 
         # 1. make_hye_entrapment_fasta.py
         hye = [
@@ -302,7 +316,7 @@ def test_utf8_and_lf_output():
         proc2 = subprocess.run(
             [
                 sys.executable,
-                os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_entrapment_fasta.py"),
+                ENTRAPMENT_SCRIPT,
                 "--target", target_path,
                 "--ecoli", ecoli_path,
                 "--out", out_path,
@@ -321,6 +335,46 @@ def test_utf8_and_lf_output():
     print("PASS: UTF-8 headers and LF-only output in both FASTA generators")
 
 
+def test_unreadable_input_names_file_and_reason():
+    """An unreadable input ends in an error with its path, not a traceback."""
+    with tempfile.TemporaryDirectory() as tmp:
+        missing = os.path.join(tmp, "missing.fasta")
+        latin1 = os.path.join(tmp, "latin1.fasta")
+        with open(latin1, "wb") as fh:
+            fh.write(b">sp|P02769|ALBU_BOVIN caf\xe9\nMKWVTFISLL\n")
+        for script, first, second, path, reason in (
+            (SCRIPT, "--hye", "--soce", latin1, "can't decode byte 0xe9"),
+            (ENTRAPMENT_SCRIPT, "--target", "--ecoli", latin1,
+             "can't decode byte 0xe9"),
+            (ENTRAPMENT_SCRIPT, "--target", "--ecoli", missing,
+             "No such file or directory"),
+        ):
+            proc = subprocess.run(
+                [sys.executable, script, first, path, second, path,
+                 "--out", os.path.join(tmp, "out.fasta")],
+                capture_output=True, text=True, encoding="utf-8")
+            expect_failure(proc, f"input not readable: {path}: ")
+            expect_failure(proc, reason)
+    print("PASS: unreadable input reported with path and reason")
+
+
+def test_piped_ecoli_input():
+    """make_entrapment_fasta.py reads a pipe, e.g. --ecoli <(zcat x.fasta.gz)."""
+    if not os.path.exists("/dev/stdin"):
+        print("SKIP: no /dev/stdin on this platform")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        target_path = os.path.join(tmp, "target.fasta")
+        write_fasta(target_path, [("P02769", "MKWVTFISLL")])
+        proc = subprocess.run(
+            [sys.executable, ENTRAPMENT_SCRIPT, "--target", target_path,
+             "--ecoli", "/dev/stdin", "--out", os.path.join(tmp, "out.fasta")],
+            input="".join(f">ECOLI_{i}\nMAASILPFEKPV\n" for i in range(100)),
+            capture_output=True, text=True, encoding="utf-8")
+        assert proc.returncode == 0, proc.stderr
+    print("PASS: piped E. coli input accepted")
+
+
 def main():
     test_database_prefixed_soce_retained()
     test_bare_acc_name_contaminant_excluded()
@@ -334,6 +388,8 @@ def main():
     test_deterministic_output()
     test_hye_target_entries_unchanged()
     test_utf8_and_lf_output()
+    test_unreadable_input_names_file_and_reason()
+    test_piped_ecoli_input()
     print("\nAll make_hye_entrapment_fasta tests passed.")
 
 

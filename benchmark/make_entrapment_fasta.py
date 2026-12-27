@@ -63,14 +63,16 @@ def main():
                     help="overwrite an existing output file")
     args = ap.parse_args()
 
+    inputs = []
     for name, path in (("--target", args.target), ("--ecoli", args.ecoli)):
-        if not os.path.isfile(path) or not os.access(path, os.R_OK):
-            sys.exit("ERROR: %s input not readable: %s" % (name, path))
+        try:
+            inputs.append(read_fasta(path))
+        except (OSError, UnicodeDecodeError) as e:
+            sys.exit("ERROR: %s input not readable: %s: %s" % (name, path, e))
     if not args.force and os.path.exists(args.out):
         sys.exit("ERROR: %s exists (use --force to overwrite)" % args.out)
 
-    target = read_fasta(args.target)
-    ecoli = read_fasta(args.ecoli)
+    target, ecoli = inputs
     if not target:
         sys.exit("ERROR: no entries in %s" % args.target)
     if any(i.startswith(ENTRAPMENT_PREFIX) for i, _, _ in ecoli):
