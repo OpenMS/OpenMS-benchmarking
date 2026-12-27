@@ -3,6 +3,7 @@
 
 import importlib.util
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,20 +52,60 @@ class LatestViewLinksTest(unittest.TestCase):
             shutil.copy2(source, external / source.name)
         return external
 
+    @staticmethod
+    def _git(repo, *args):
+        return subprocess.check_output(
+            ["git", "-C", str(repo), *args], text=True
+        ).strip()
+
     def _upstream_clone(self, root):
         upstream = root / "upstream"
         upstream.mkdir()
-        (upstream / ".git" / "refs" / "heads").mkdir(parents=True)
-        (upstream / ".git" / "HEAD").write_text(
-            "ref: refs/heads/main\n", encoding="utf-8"
-        )
-        (upstream / ".git" / "refs" / "heads" / "main").write_text(
-            "0" * 40 + "\n", encoding="utf-8"
+        self._git(upstream, "init", "-q")
+        self._git(
+            upstream, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "commit", "--allow-empty", "--no-gpg-sign", "-qm", "fixture",
         )
         external = self._external(root)
         for source in sorted(external.glob("*.json")):
             shutil.copy2(source, upstream / source.name)
         return upstream
+
+    def test_upstream_head_resolves_packed_and_detached_refs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = self._upstream_clone(root)
+            expected = self._git(upstream, "rev-parse", "HEAD")
+            self.assertEqual(pages_generate._upstream_head(str(upstream)), expected)
+            self._git(upstream, "pack-refs", "--all", "--prune")
+            self.assertEqual(pages_generate._upstream_head(str(upstream)), expected)
+            self._git(upstream, "checkout", "--detach", "-q")
+            self.assertEqual(pages_generate._upstream_head(str(upstream)), expected)
+
+    def test_upstream_head_resolves_bare_clone_and_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = self._upstream_clone(root)
+            expected = self._git(upstream, "rev-parse", "HEAD")
+            bare = root / "bare.git"
+            self._git(root, "clone", "--bare", "-q", str(upstream), str(bare))
+            self.assertEqual(pages_generate._upstream_head(str(bare)), expected)
+            worktree = root / "worktree"
+            self._git(upstream, "worktree", "add", "--detach", "-q", str(worktree))
+            self.assertEqual(pages_generate._upstream_head(str(worktree)), expected)
+
+    def test_upstream_head_rejects_non_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._git(root, "init", "-q")
+            self._git(
+                root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "commit", "--allow-empty", "--no-gpg-sign", "-qm", "fixture",
+            )
+            nested = root / "not-a-repo"
+            nested.mkdir()
+            with self.assertRaises(SystemExit):
+                pages_generate._upstream_head(str(nested))
 
     def test_no_latest_links_when_latest_view_not_generated(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -91,6 +132,8 @@ class LatestViewLinksTest(unittest.TestCase):
             root = Path(tmp)
             external = self._external(root)
             upstream = self._upstream_clone(root)
+            expected = self._git(upstream, "rev-parse", "HEAD")
+            self._git(upstream, "pack-refs", "--all", "--prune")
             site = root / "site"
             with mock.patch.object(
                 pages_generate.pc, "_DEFAULT_EXTERNAL", str(external)
@@ -108,6 +151,8 @@ class LatestViewLinksTest(unittest.TestCase):
                 )
 
             self.assertTrue((site / "latest.html").exists())
+            latest = (site / "latest.html").read_text(encoding="utf-8")
+            self.assertIn(expected[:12], latest)
             index = (site / "index.html").read_text(encoding="utf-8")
             pinned = (site / "pinned.html").read_text(encoding="utf-8")
             self.assertIn("latest.html", index)
