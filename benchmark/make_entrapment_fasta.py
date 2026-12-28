@@ -21,6 +21,7 @@ Usage:
 """
 
 import argparse
+import os
 import sys
 
 ENTRAPMENT_PREFIX = "ENTRAPMENT_"
@@ -36,7 +37,7 @@ def read_fasta(path):
     entries = []
     ident = rest = None
     seqs = []
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.rstrip("\r\n")
             if line.startswith(">"):
@@ -62,20 +63,16 @@ def main():
                     help="overwrite an existing output file")
     args = ap.parse_args()
 
+    inputs = []
     for name, path in (("--target", args.target), ("--ecoli", args.ecoli)):
         try:
-            open(path).close()
-        except OSError as e:
-            sys.exit("ERROR: %s input not readable: %s" % (name, e))
-    if not args.force:
-        try:
-            open(args.out).close()
-            sys.exit("ERROR: %s exists (use --force to overwrite)" % args.out)
-        except OSError:
-            pass
+            inputs.append(read_fasta(path))
+        except (OSError, UnicodeDecodeError) as e:
+            sys.exit("ERROR: %s input not readable: %s: %s" % (name, path, e))
+    if not args.force and os.path.exists(args.out):
+        sys.exit("ERROR: %s exists (use --force to overwrite)" % args.out)
 
-    target = read_fasta(args.target)
-    ecoli = read_fasta(args.ecoli)
+    target, ecoli = inputs
     if not target:
         sys.exit("ERROR: no entries in %s" % args.target)
     if any(i.startswith(ENTRAPMENT_PREFIX) for i, _, _ in ecoli):
@@ -87,7 +84,7 @@ def main():
         sys.exit("ERROR: only %d non-decoy E. coli entries in %s (expected >= %d)"
                  % (len(entrap), args.ecoli, MIN_ENTRAPMENT_ENTRIES))
 
-    with open(args.out, "w") as fh:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
         for ident, rest, seqs in target + entrap:
             fh.write(">%s%s\n" % (ident, rest))
             for line in seqs:
