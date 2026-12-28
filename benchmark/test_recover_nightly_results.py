@@ -650,5 +650,18 @@ class CliValidationTest(unittest.TestCase):
         self.assertIn(BENCH_ID, stderr.getvalue())
         list_artifacts.assert_not_called()
 
+    def test_empty_runs_values_are_usage_errors(self) -> None:
+        for value in ("", " ", ",", " , "):
+            with self.subTest(value=value):
+                stderr = io.StringIO()
+                with mock.patch.object(rnr, "git") as git_call:
+                    with contextlib.redirect_stderr(stderr):
+                        result = rnr.main(["--runs", value])
+
+                self.assertEqual(result, 2)
+                self.assertIn("--runs selected no benchmark run id", stderr.getvalue())
+                self.assertNotIn("Traceback", stderr.getvalue())
+                git_call.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

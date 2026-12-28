@@ -656,6 +656,9 @@ def main(argv=None) -> int:
             return 2
     else:
         bench_ids = [token.strip() for token in args.runs.split(",") if token.strip()]
+        if not bench_ids:
+            print(f"ERROR: --runs selected no benchmark run id: {args.runs!r}", file=sys.stderr)
+            return 2
     duplicates = sorted({
         bench_id for bench_id in bench_ids
         if bench_ids.count(bench_id) > 1
