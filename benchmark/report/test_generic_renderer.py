@@ -1256,6 +1256,22 @@ def test_pick_baseline_unknown_ancestry_falls_back():
         report_generate._GH_API_DISABLED = old_disabled
 
 
+def test_pick_baseline_oldest_run_has_no_baseline():
+    """The oldest stored run is not compared against a newer one."""
+    runs = [_mk_run("smoke", str(m), "unknown", f"2026-0{m}-01T00:00:00Z")
+            for m in (1, 2, 3)]
+    assert pick_baseline(runs[1], runs, use_sha_ancestry=False) is runs[0]
+    assert pick_baseline(runs[0], runs, use_sha_ancestry=False) is None
+
+
+def test_pick_baseline_needs_run_at_on_both_sides():
+    """Without run_at the order of two runs is unknown, so neither is a baseline."""
+    dated = _mk_run("smoke", "A", "unknown", "2026-01-01T00:00:00Z")
+    undated = _mk_run("smoke", "B", "unknown", "")
+    assert pick_baseline(undated, [dated, undated], use_sha_ancestry=False) is None
+    assert pick_baseline(dated, [dated, undated], use_sha_ancestry=False) is None
+
+
 def test_normalize_openswath_to_v2():
     """normalize openswath maps a raw v1 result into valid v2, preserving identity,
     stage metrics, correctness and verdict."""
@@ -2514,6 +2530,8 @@ def main():
         test_pick_baseline_prefers_ancestor_sha,
         test_pick_baseline_falls_back_to_timestamp_when_no_ancestor,
         test_pick_baseline_unknown_ancestry_falls_back,
+        test_pick_baseline_oldest_run_has_no_baseline,
+        test_pick_baseline_needs_run_at_on_both_sides,
         test_normalize_openswath_baseline_comparison,
         test_normalize_openswath_missing_correctness_defaults,
         test_normalize_openswath_missing_or_empty_stages,
