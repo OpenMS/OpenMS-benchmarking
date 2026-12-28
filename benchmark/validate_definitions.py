@@ -65,6 +65,9 @@ def validate_definitions(definitions_dir):
         
         # Check fixtures exist
         fixtures = data.get('fixtures', [])
+        if not isinstance(fixtures, list) or not all(isinstance(f, str) for f in fixtures):
+            errors.append(f"{filename}: 'fixtures' must be a list of path strings")
+            fixtures = []
         for fixture in fixtures:
             fixture_path = os.path.join(os.path.dirname(definitions_dir), '..', fixture)
             if not os.path.exists(fixture_path):
