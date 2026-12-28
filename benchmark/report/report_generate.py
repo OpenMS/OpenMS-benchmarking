@@ -1334,7 +1334,7 @@ def normalize_prose_peptdeep(args):
     meta = {}
     meta_path = os.path.join(results_dir, "meta.txt")
     if os.path.exists(meta_path):
-        with open(meta_path) as fh:
+        with open(meta_path, encoding="utf-8") as fh:
             for line in fh:
                 if "=" in line:
                     k, _, v = line.partition("=")
@@ -1352,7 +1352,7 @@ def normalize_prose_peptdeep(args):
     if not stages:
         stages_path = os.path.join(results_dir, "stages.tsv")
         if os.path.exists(stages_path):
-            with open(stages_path) as fh:
+            with open(stages_path, encoding="utf-8") as fh:
                 for row in csv.reader(fh, delimiter="\t"):
                     if not row:
                         continue

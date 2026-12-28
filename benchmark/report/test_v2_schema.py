@@ -3,9 +3,10 @@
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
-import shutil
 
 # Add parent directory to path so we can import report_generate
 sys.path.insert(0, os.path.dirname(__file__))
@@ -170,6 +171,45 @@ def test_load_results_v2_layout():
         print("PASS: load_results v2 layout test")
         return True
 
+def test_prose_normalize_reads_utf8():
+    """meta.txt and stages.tsv are UTF-8, whatever the host locale is.
+
+    Runs the CLI in a subprocess with a non-UTF-8 locale forced, so the test
+    fails wherever the files are decoded with the platform encoding (cp1252 on
+    Windows, ASCII under LC_ALL=C) instead of only on the developer's machine.
+    """
+    report_dir = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "meta.txt"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("openms_sha=abc\n"
+                     "prose_extra_search_args=-Search:precursor_mass_tolerance \u03b1\n")
+        # No header row: run_prose_benchmark.sh writes data rows only.
+        with open(os.path.join(tmpdir, "stages.tsv"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("prose_\u03b1\ttrue\t0\t1.00\t0.50\t1024\tpass\t\n")
+
+        out_path = os.path.join(tmpdir, "out.json")
+        env = dict(os.environ,
+                   PYTHONUTF8="0", PYTHONCOERCECLOCALE="0", LC_ALL="C", LANG="C")
+        proc = subprocess.run(
+            [sys.executable, os.path.join(report_dir, "report_generate.py"),
+             "normalize", "prose-peptdeep", "--run-id", "utf8-test",
+             "--results-dir", tmpdir, "--out", out_path],
+            capture_output=True, text=True, env=env,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+        with open(out_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+
+        config = data["identity"]["configuration"]
+        assert config["prose_extra_search_args"] == (
+            "-Search:precursor_mass_tolerance \u03b1"
+        ), config
+        assert data["performance"]["stages"][0]["name"] == "prose_\u03b1", data["performance"]["stages"]
+
+    print("PASS: prose-peptdeep normalize reads UTF-8")
+    return True
+
 def test_load_results_mixed_layout():
     """Test that load_results handles mixed v1 and v2 layouts."""
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -228,6 +268,7 @@ if __name__ == "__main__":
         test_load_results_v1_layout,
         test_load_results_v2_layout,
         test_load_results_mixed_layout,
+        test_prose_normalize_reads_utf8,
     ]
     
     passed = 0
