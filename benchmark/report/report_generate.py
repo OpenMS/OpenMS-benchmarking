@@ -158,7 +158,10 @@ def fmt_delta(cur, prev, numeric):
     if not numeric:
         return "same" if cur == prev else f"{prev} → {cur}"
     if prev == 0:
-        return "—"
+        if cur == 0:
+            return "+0.000 (+0.0%)"
+        sign = "+" if cur >= 0 else ""
+        return f"{sign}{cur:.3f} (from 0)"
     d = cur - prev
     pct = d / prev * 100.0
     sign = "+" if d >= 0 else ""
