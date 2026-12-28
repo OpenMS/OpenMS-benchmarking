@@ -170,7 +170,7 @@ def fmt_delta(cur, prev, numeric):
 
 def fmt_delta_abs(cur, prev):
     """Absolute delta for stage wall times: '+3.9s', not '+299.2%'."""
-    if cur is None or prev is None or prev == 0:
+    if cur is None or prev is None:
         return "—"
     d = cur - prev
     sign = "+" if d >= 0 else ""
