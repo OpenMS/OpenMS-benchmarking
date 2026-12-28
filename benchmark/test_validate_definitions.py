@@ -191,9 +191,15 @@ class ValidateDefinitionsTest(unittest.TestCase):
         )
         self.assert_error("normalization script not found")
 
-    def test_function_without_script_fails(self):
-        self.define(normalization={"function": "normalize_demo"})
-        self.assert_error("normalization function given without a 'script'")
+    def test_normalization_without_script_fails(self):
+        for value in (
+            {},
+            {"function": "normalize_demo"},
+            {"scirpt": "benchmark/report.py"},
+        ):
+            with self.subTest(value=value):
+                self.define(normalization=value)
+                self.assert_error("'normalization' has no 'script'")
 
     def test_top_level_functions_are_found(self):
         for source in (

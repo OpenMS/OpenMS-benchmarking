@@ -145,8 +145,8 @@ def validate_definitions(definitions_dir):
                         errors.append(f"{filename}: normalization function not found: {function}")
                 except (OSError, SyntaxError, ValueError) as e:
                     errors.append(f"{filename}: could not check normalization function: {e}")
-        elif 'function' in norm:
-            errors.append(f"{filename}: normalization function given without a 'script'")
+        elif 'normalization' in data:
+            errors.append(f"{filename}: 'normalization' has no 'script'")
         
         definitions.append(data)
     
