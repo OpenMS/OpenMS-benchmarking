@@ -85,9 +85,7 @@ def discovered_python_tests():
     return sorted(
         path
         for path in _git_ls_files(PYTHON_SCOPE_DIRS)
-        if path.endswith(".py")
-        and Path(path).name.startswith("test_")
-        and (REPO_ROOT / path).is_file()
+        if _python_path_in_scope(path) and (REPO_ROOT / path).is_file()
     )
 
 
@@ -284,8 +282,12 @@ def _normalize_workflow_path(path):
 
 
 def _python_path_in_scope(path):
-    return path.startswith(tuple(f"{d}/" for d in PYTHON_SCOPE_DIRS)) and path.endswith(
-        ".py"
+    candidate = PurePosixPath(path)
+    return (
+        ".." not in candidate.parts
+        and any(candidate.is_relative_to(scope) for scope in PYTHON_SCOPE_DIRS)
+        and candidate.name.startswith("test_")
+        and candidate.suffix == ".py"
     )
 
 
