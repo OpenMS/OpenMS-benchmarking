@@ -119,7 +119,7 @@ run_stage() {
 
   echo ">>> $*" > "${logfile}"
 
-  if command -v /usr/bin/time >/dev/null 2>&1 && [[ -x /usr/bin/time ]]; then
+  if /usr/bin/time -v true >/dev/null 2>&1; then  # GNU time; the one of macOS has no -v
     time_out="$(mktemp)"
     if /usr/bin/time -v -o "${time_out}" "$@" >> "${logfile}" 2>&1; then
       rc=0
