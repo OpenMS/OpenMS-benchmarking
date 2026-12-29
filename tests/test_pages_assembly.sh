@@ -245,6 +245,11 @@ make_repo no yes yes yes none
 run_step "missing data checkout fails clearly" 1 "is missing"
 make_repo yes no yes yes none
 run_step "empty generated history fails clearly" 1 "no usable history"
+make_repo yes no yes yes none
+echo '{"note":"not a result"}' > "$REPO/benchmark-data/openms/notes.json"
+echo '{"note":"not a result"}' > "$REPO/benchmark-data/openswath_dia/openms/notes.json"
+run_step "non-result JSONs on the data branch do not satisfy the history gate" 1 \
+  "no usable history"
 make_repo yes yes no yes none
 run_step "missing tools/ on main fails clearly" 1 "tools is missing"
 

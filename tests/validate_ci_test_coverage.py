@@ -1,24 +1,15 @@
 #!/usr/bin/env python3
-"""CI test-coverage guard for the lightweight PR checks.
+"""CI test coverage guard for the lightweight PR checks.
 
-Compares two sets and fails if they disagree:
+The guard compares tracked test files with the explicit test lists in
+``.github/workflows/pr-checks.yml``. It covers both Python tests under
+``benchmark/`` and shell contract tests directly under ``benchmark/`` or
+``tests/``. A new test therefore turns CI red until it is either listed in
+the workflow or deliberately excluded below with a reason.
 
-  * expected   - every *tracked* ``test_*.py`` file under ``benchmark/``
-                 (including nested directories), as reported by
-                 ``git ls-files``.
-  * configured - the test files listed in the ``Run Python test suites``
-                 step of ``.github/workflows/pr-checks.yml``.
-
-This script never runs tests. It only enforces that the workflow's explicit
-test list stays in agreement with the repository, so a newly added test file
-turns CI red until a maintainer deliberately decides where it belongs: add it
-to the workflow list (if it is lightweight enough for PR CI) or record it in
-EXCLUDED_TESTS below with a reason (if it is not). Nothing is ever skipped
-silently.
-
-The workflow is parsed with PyYAML. Only ``jobs`` is read: the top-level
-``on`` key is deliberately never accessed, because YAML 1.1 loads it as the
-boolean ``True`` rather than the string ``"on"``.
+This script never runs tests. The workflow is parsed with PyYAML. Only
+``jobs`` is read because YAML 1.1 loads the top level ``on`` key as boolean
+``True`` rather than the string ``"on"``.
 
 Exit codes: 0 = in agreement, 1 = coverage mismatch, 2 = guard could not run.
 """
@@ -28,35 +19,46 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError:
+    print(
+        "ERROR: PyYAML is required to parse the CI workflow; install PyYAML",
+        file=sys.stderr,
+    )
+    raise SystemExit(2) from None
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pr-checks.yml"
-WORKFLOW_STEP = "Run Python test suites"
-SCOPE_DIR = "benchmark"
+PYTHON_WORKFLOW_STEP = "Run Python test suites"
+SHELL_WORKFLOW_STEP = "Run shell contract tests"
+PYTHON_SCOPE_DIR = "benchmark"
+SHELL_SCOPE_DIRS = ("benchmark", "tests")
+SHELL_OPERATOR_RE = re.compile(r"[|&;<>`$()]")
+SHELL_PATH_SYNTAX_RE = re.compile(r"[*?\[\]{}'\"]")
 
-# Deliberate exclusions: tracked benchmark test files that are intentionally
-# NOT run by the lightweight PR CI, each with its reason. A test belongs here
-# only if it cannot run in this environment (heavy dependencies, datasets,
-# GPUs, OpenMS binaries, ...). Every other test must be listed in the
-# workflow's "Run Python test suites" step. Excluded files are reported by
-# this guard on every run, so the exclusion stays visible.
+# Deliberate exclusions: tracked test files intentionally omitted from the
+# lightweight PR CI. Each entry must have a nonempty reason. Exclusions are
+# printed on every run so they never become invisible policy.
 EXCLUDED_TESTS = {
     # "benchmark/test_example.py": "requires OpenMS binaries and reference data",
+}
+EXCLUDED_SHELL_TESTS = {
+    # "tests/test_example.sh": "requires a service unavailable in PR CI",
 }
 
 
 def fatal(message):
     """Guard could not run (exit 2), distinct from a coverage mismatch (1)."""
     print(f"ERROR: {message}", file=sys.stderr)
-    sys.exit(2)
+    raise SystemExit(2)
 
 
-def discovered_tests():
-    """Tracked test_*.py files under benchmark/, nested directories included."""
+def _git_ls_files(scope_dirs):
+    """Return tracked paths below scope_dirs, or exit 2 when git fails."""
     try:
         result = subprocess.run(
-            ["git", "ls-files", "-z", "--", f"{SCOPE_DIR}/"],
+            ["git", "ls-files", "-z", "--", *(f"{d}/" for d in scope_dirs)],
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
@@ -66,18 +68,30 @@ def discovered_tests():
         fatal("git is not available on PATH")
     except subprocess.CalledProcessError as exc:
         fatal(f"git ls-files failed: {exc.stderr.strip()}")
+    return [path for path in result.stdout.split("\0") if path]
+
+
+def discovered_python_tests():
+    """Tracked test_*.py files under benchmark/, including nested paths."""
     return sorted(
         path
-        for path in result.stdout.split("\0")
-        if path
-        and path.endswith(".py")
+        for path in _git_ls_files((PYTHON_SCOPE_DIR,))
+        if path.endswith(".py")
         and Path(path).name.startswith("test_")
         and (REPO_ROOT / path).is_file()
     )
 
 
-def configured_tests():
-    """Test files listed in the workflow's 'Run Python test suites' step."""
+def discovered_shell_tests():
+    """Tracked benchmark/test_*.sh and tests/test_*.sh contract tests."""
+    return sorted(
+        path
+        for path in _git_ls_files(SHELL_SCOPE_DIRS)
+        if _shell_path_in_scope(path) and (REPO_ROOT / path).is_file()
+    )
+
+
+def _workflow_steps():
     if not WORKFLOW.is_file():
         fatal(f"workflow not found: {WORKFLOW}")
     try:
@@ -87,104 +101,269 @@ def configured_tests():
         fatal(f"cannot parse {WORKFLOW.name}: {exc}")
     except (KeyError, TypeError) as exc:
         fatal(f"unexpected structure in {WORKFLOW.name} (jobs.tests.steps): {exc!r}")
-    step = next(
-        (s for s in steps if isinstance(s, dict) and s.get("name") == WORKFLOW_STEP),
-        None,
-    )
-    if step is None:
-        fatal(f"no step named {WORKFLOW_STEP!r} in {WORKFLOW.name}")
+    if not isinstance(steps, list):
+        fatal(f"unexpected structure in {WORKFLOW.name}: jobs.tests.steps is not a list")
+    return steps
+
+
+def _named_step(name):
+    matches = [
+        step
+        for step in _workflow_steps()
+        if isinstance(step, dict) and step.get("name") == name
+    ]
+    if not matches:
+        fatal(f"no step named {name!r} in {WORKFLOW.name}")
+    if len(matches) > 1:
+        fatal(f"more than one step named {name!r} in {WORKFLOW.name}")
+    return matches[0]
+
+
+def configured_python_tests():
+    """Python paths in a loop whose body invokes exactly ``python \"$f\"``."""
+    step = _named_step(PYTHON_WORKFLOW_STEP)
     run = step.get("run")
     if not isinstance(run, str):
-        fatal(f"step {WORKFLOW_STEP!r} has no run block")
-    # The workflow keeps an explicit `for f in \ path \ ...; do` list. Only
-    # the loop header is parsed, never the body, and a change to the loop
-    # shape fails loudly here instead of silently passing the guard.
+        fatal(f"step {PYTHON_WORKFLOW_STEP!r} has no run block")
     match = re.search(r"for\s+f\s+in(.*?);?\s*do\b", run, re.DOTALL)
     if not match:
-        fatal(f"no 'for f in ...; do' test list found in step {WORKFLOW_STEP!r}")
+        fatal(
+            f"no 'for f in ...; do' test list found in step "
+            f"{PYTHON_WORKFLOW_STEP!r}"
+        )
+    loop_tail = run[match.end() :]
+    done = re.search(r"^\s*done\s*$", loop_tail, re.MULTILINE)
+    if not done:
+        fatal(f"no closing 'done' found in step {PYTHON_WORKFLOW_STEP!r}")
+    loop_body = loop_tail[: done.start()]
+    if not any(
+        re.fullmatch(r'python\s+"\$f"', line.strip())
+        for line in loop_body.splitlines()
+    ):
+        fatal(
+            f"the test loop in step {PYTHON_WORKFLOW_STEP!r} must invoke "
+            "'python \"$f\"' on its own line"
+        )
     entries = [
         token.rstrip(";") for token in match.group(1).replace("\\", " ").split()
     ]
-    tests = [entry for entry in entries if entry.endswith(".py")]
+    tests = [
+        _normalize_workflow_path(entry)
+        for entry in entries
+        if entry.endswith(".py")
+    ]
     if not tests:
-        fatal(f"the test list in step {WORKFLOW_STEP!r} contains no .py entries")
+        fatal(
+            f"the test list in step {PYTHON_WORKFLOW_STEP!r} contains no .py entries"
+        )
     return tests
 
 
-def main():
-    expected = discovered_tests()
-    configured = configured_tests()
+def configured_shell_tests():
+    """Shell paths in the workflow's explicit ``bash <path>`` commands.
 
-    duplicates = sorted({t for t in configured if configured.count(t) > 1})
-    out_of_scope = sorted({t for t in configured if not t.startswith(f"{SCOPE_DIR}/")})
-    stale = sorted(
-        {
-            t
-            for t in configured
-            if t.startswith(f"{SCOPE_DIR}/") and t not in expected
-        }
-    )
-    missing = sorted(
-        t for t in expected if t not in configured and t not in EXCLUDED_TESTS
-    )
-    stale_exclusions = sorted(t for t in EXCLUDED_TESTS if t not in expected)
+    The accepted shape is intentionally narrow. Full-line comments are
+    allowed, followed by an optional exact ``set -euo pipefail`` line. Every
+    other nonblank line must be one ``bash <path>`` command. Inline comments,
+    alternate ``set`` flags such as ``set -eu``, backslash continuations,
+    loops, ``sh`` invocations, pipelines, flags, and other commands are guard
+    configuration errors rather than input that could be parsed ambiguously.
+    """
+    step = _named_step(SHELL_WORKFLOW_STEP)
+    if step.get("shell") != "bash":
+        fatal(f"step {SHELL_WORKFLOW_STEP!r} must declare shell: bash")
+    run = step.get("run")
+    if not isinstance(run, str):
+        fatal(f"step {SHELL_WORKFLOW_STEP!r} has no run block")
 
-    print("== CI test coverage guard ==")
-    print(f"discovered: {len(expected)} tracked test_*.py files under {SCOPE_DIR}/")
-    print(
-        f"configured: {len(configured)} entries in the {WORKFLOW_STEP!r} step "
-        f"of {WORKFLOW.name}"
+    commands = [
+        line.strip()
+        for line in run.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if commands and commands[0] == "set -euo pipefail":
+        commands = commands[1:]
+    if not commands:
+        fatal(f"step {SHELL_WORKFLOW_STEP!r} contains no bash test entries")
+
+    tests = []
+    for command in commands:
+        match = re.fullmatch(r"bash\s+([^\s]+)", command)
+        if not match:
+            fatal(
+                f"unexpected command in step {SHELL_WORKFLOW_STEP!r}: {command!r}; "
+                "expected one 'bash <test-path>' command per line"
+            )
+        test_path = match.group(1)
+        if test_path.startswith("-"):
+            fatal(
+                f"unexpected bash flag in step {SHELL_WORKFLOW_STEP!r}: "
+                f"{command!r}; expected one plain test path after 'bash'"
+            )
+        if "\\" in test_path:
+            fatal(
+                f"unexpected backslash continuation in step "
+                f"{SHELL_WORKFLOW_STEP!r}: {command!r}; expected one plain "
+                "test path after 'bash'"
+            )
+        if SHELL_OPERATOR_RE.search(test_path):
+            fatal(
+                f"unexpected shell operator in step {SHELL_WORKFLOW_STEP!r}: "
+                f"{command!r}; expected one plain test path after 'bash'"
+            )
+        if test_path.startswith("~") or SHELL_PATH_SYNTAX_RE.search(test_path):
+            fatal(
+                f"unexpected shell path syntax in step {SHELL_WORKFLOW_STEP!r}: "
+                f"{command!r}; expected one plain test path after 'bash'"
+            )
+        tests.append(_normalize_workflow_path(test_path))
+    return tests
+
+
+def _normalize_workflow_path(path):
+    """Return a workflow path without redundant leading ``./`` segments."""
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
+def _python_path_in_scope(path):
+    return path.startswith(f"{PYTHON_SCOPE_DIR}/") and path.endswith(".py")
+
+
+def _shell_path_in_scope(path):
+    candidate = Path(path)
+    return (
+        candidate.parent.as_posix() in SHELL_SCOPE_DIRS
+        and candidate.name.startswith("test_")
+        and candidate.suffix == ".sh"
     )
-    print(f"excluded:   {len(EXCLUDED_TESTS)} deliberate exclusions")
-    for path, reason in sorted(EXCLUDED_TESTS.items()):
+
+
+def _validate_exclusions(exclusions, label):
+    if not isinstance(exclusions, dict):
+        fatal(f"{label} must be a mapping of test paths to exclusion reasons")
+    for path, reason in exclusions.items():
+        if not isinstance(path, str) or not path.strip():
+            fatal(f"{label} keys must be nonempty string test paths")
+        if not isinstance(reason, str) or not reason.strip():
+            fatal(f"{label} entry {path!r} must have a nonempty reason")
+
+
+def coverage_mismatches(expected, configured, exclusions, in_scope):
+    """Return the mismatch classes shared by both test languages."""
+    return {
+        "missing": sorted(
+            path
+            for path in expected
+            if path not in configured and path not in exclusions
+        ),
+        "stale": sorted(
+            {path for path in configured if in_scope(path) and path not in expected}
+        ),
+        "duplicates": sorted(
+            {path for path in configured if configured.count(path) > 1}
+        ),
+        "out_of_scope": sorted({path for path in configured if not in_scope(path)}),
+        "stale_exclusions": sorted(
+            path for path in exclusions if path not in expected
+        ),
+        "redundant_exclusions": sorted(set(configured) & set(exclusions)),
+    }
+
+
+def _report_group(language, expected, configured, exclusions, mismatches, step_name):
+    print(f"== {language} tests ==")
+    print(f"discovered: {len(expected)} tracked test file(s)")
+    print(f"configured: {len(configured)} entries in the {step_name!r} step")
+    print(f"excluded:   {len(exclusions)} deliberate exclusions")
+    for path, reason in sorted(exclusions.items()):
         print(f"  [excluded] {path} - {reason}")
     print()
 
-    def report(label, paths, hint):
+    hints = {
+        "missing": f"add it to {step_name!r}, or record a reason in the exclusion map",
+        "stale": "remove or correct the workflow entry",
+        "duplicates": "remove the duplicate workflow entry",
+        "out_of_scope": "only test paths in this guard's scope may be listed",
+        "stale_exclusions": "remove the exclusion or restore the tracked test file",
+        "redundant_exclusions": (
+            "remove the exclusion because this test is already listed in the workflow"
+        ),
+    }
+    labels = {
+        "missing": "MISSING",
+        "stale": "STALE",
+        "duplicates": "DUPLICATE",
+        "out_of_scope": "OUT-OF-SCOPE",
+        "stale_exclusions": "STALE-EXCLUSION",
+        "redundant_exclusions": "REDUNDANT-EXCLUSION",
+    }
+    for key in (
+        "missing",
+        "stale",
+        "duplicates",
+        "out_of_scope",
+        "stale_exclusions",
+        "redundant_exclusions",
+    ):
+        paths = mismatches[key]
         if paths:
-            print(f"[{label}]")
+            print(f"[{language.upper()} {labels[key]}]")
             for path in paths:
                 print(f"  {path}")
-            print(f"  hint: {hint}")
+            print(f"  hint: {hints[key]}")
             print()
 
-    report(
-        "MISSING",
-        missing,
-        "add it to the workflow's 'Run Python test suites' list, or to "
-        "EXCLUDED_TESTS in tests/validate_ci_test_coverage.py with a reason",
+
+def main():
+    _validate_exclusions(EXCLUDED_TESTS, "EXCLUDED_TESTS")
+    _validate_exclusions(EXCLUDED_SHELL_TESTS, "EXCLUDED_SHELL_TESTS")
+
+    python_expected = discovered_python_tests()
+    python_configured = configured_python_tests()
+    shell_expected = discovered_shell_tests()
+    shell_configured = configured_shell_tests()
+
+    python_mismatches = coverage_mismatches(
+        python_expected, python_configured, EXCLUDED_TESTS, _python_path_in_scope
     )
-    report(
-        "STALE",
-        stale,
-        "listed in the workflow but not a tracked test_*.py under "
-        "benchmark/ - remove or correct the entry",
-    )
-    report(
-        "DUPLICATE",
-        duplicates,
-        "listed more than once in the workflow - remove the duplicate",
-    )
-    report(
-        "OUT-OF-SCOPE",
-        out_of_scope,
-        "the workflow list must only contain paths under benchmark/",
-    )
-    report(
-        "STALE-EXCLUSION",
-        stale_exclusions,
-        "EXCLUDED_TESTS references a file that is not a discovered test - "
-        "remove the outdated exclusion",
+    shell_mismatches = coverage_mismatches(
+        shell_expected,
+        shell_configured,
+        EXCLUDED_SHELL_TESTS,
+        _shell_path_in_scope,
     )
 
-    problems = len(missing) + len(stale) + len(duplicates) + len(out_of_scope)
-    problems += len(stale_exclusions)
+    print("== CI test coverage guard ==")
+    _report_group(
+        "Python",
+        python_expected,
+        python_configured,
+        EXCLUDED_TESTS,
+        python_mismatches,
+        PYTHON_WORKFLOW_STEP,
+    )
+    _report_group(
+        "Shell",
+        shell_expected,
+        shell_configured,
+        EXCLUDED_SHELL_TESTS,
+        shell_mismatches,
+        SHELL_WORKFLOW_STEP,
+    )
+
+    problems = sum(len(paths) for paths in python_mismatches.values())
+    problems += sum(len(paths) for paths in shell_mismatches.values())
     if problems:
         print(f"RESULT: FAIL - {problems} problem(s)")
         return 1
+
+    total = len(python_expected) + len(shell_expected)
+    excluded = len(EXCLUDED_TESTS) + len(EXCLUDED_SHELL_TESTS)
     print(
-        f"RESULT: OK - all {len(expected)} discovered test file(s) are "
-        f"accounted for ({len(EXCLUDED_TESTS)} excluded)"
+        f"RESULT: OK - all {total} discovered test file(s) are "
+        f"accounted for ({excluded} excluded)"
     )
     return 0
 
