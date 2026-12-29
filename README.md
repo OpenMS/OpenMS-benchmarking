@@ -274,9 +274,10 @@ The `Benchmark` workflow (`.github/workflows/benchmark.yml`) runs on
 `workflow_dispatch` with the following inputs:
 
 - `runtime_source` - `source` (default) or `package` (see below)
-- `openms_sha` - the OpenMS commit SHA to build and benchmark in source mode
-  (default: a pinned develop SHA; the full SHA is resolved and recorded in
-  every result). In package mode this input is optional: if set, the
+- `openms_sha` - optional OpenMS revision to build and benchmark in source mode.
+  When empty, both source builds use the pinned `FALLBACK_REVISION` in the
+  `resolve-sha` job of `.github/workflows/benchmark.yml`. The checked-out full
+  SHA is recorded in each result. In package mode, if this input is set, the
   package's embedded OpenMS SHA must match it or the run fails loudly (a
   package can only satisfy an SHA request by actually being that revision).
 - `package_date` - package mode only: nightly archive date (`YYYY.MM.DD`,
