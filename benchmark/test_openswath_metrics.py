@@ -1462,6 +1462,114 @@ def test_missing_precursor_mz_is_fail_closed():
     print("PASS: unsupported precursor m/z contributes no identity; non-finite m/z rejected")
 
 
+def test_non_numeric_precursor_mz_contributes_no_identity():
+    """Non-numeric and empty isolation-window values are unsupported precursor
+    m/z values. They must behave exactly like a missing precursor term: store
+    (None, charge), contribute no library or identified precursor identity, and
+    still allow the peptide and its transitions to be counted. Valid numeric
+    values and non-finite rejection must keep their existing behavior."""
+    with tempfile.TemporaryDirectory() as tmp:
+        # Non-numeric and empty values, including two distinct invalid strings
+        # that used to count as two separate precursor identities.
+        invalid = os.path.join(tmp, "invalid.TraML")
+        invalid_transitions = [("t1", "PepBad", "not_a_number"),
+                               ("t2", "PepBad", ""),
+                               ("t3", "PepBad", "bad_one"),
+                               ("t4", "PepBad", "bad_two")]
+        make_traml(invalid,
+                   proteins=[("ProtA", "uniprot_a")],
+                   peptides=[("PepBad", "AAAA", "2", "ProtA")],
+                   transitions=invalid_transitions)
+        lib = om.parse_traml(invalid)
+        assert lib["library_precursor_mz"] == 0, lib
+        assert lib["library_peptides"] == 1, lib
+        assert lib["library_transitions"] == 4, lib
+        for canonical_id in ("0", "1", "2", "3"):
+            assert lib["transitions"][canonical_id]["precursor"] == (None, "2"), \
+                lib["transitions"]
+
+        feat = os.path.join(tmp, "invalid.featureXML")
+        make_featurexml(
+            feat, [canonical(invalid_transitions,
+                             "t1", "t2", "t3", "t4")],
+            peptide_refs=["0"])
+        counts = om.count_identifications(lib, feat)
+        assert counts["library_precursor_mz"] == 0, counts
+        assert counts["identified_precursor_mz"] == 0, counts
+        assert counts["identified_peptides"] == 1, counts
+        assert counts["transitions_used"] == 4, counts
+        assert counts["identified_proteins"] == 1, counts
+
+        # Control: a transition with no precursor term keeps the same
+        # (None, charge) behavior and zero identity counts.
+        missing = os.path.join(tmp, "missing.TraML")
+        with open(missing, "w", encoding="utf-8") as fh:
+            fh.write("""<?xml version="1.0" encoding="UTF-8"?>
+<TraML version="1.0.0" xmlns="http://psi.hupo.org/ms/traml">
+  <CompoundList>
+    <Peptide id="PepMiss" sequence="AAAA">
+      <cvParam cvRef="MS" accession="MS:1000041" name="charge state" value="2"/>
+    </Peptide>
+  </CompoundList>
+  <TransitionList>
+    <Transition id="m1" peptideRef="PepMiss"><Product/></Transition>
+    <Transition id="m2" peptideRef="PepMiss"><Product/></Transition>
+  </TransitionList>
+</TraML>
+""")
+        lib_missing = om.parse_traml(missing)
+        assert lib_missing["library_precursor_mz"] == 0, lib_missing
+        assert lib_missing["transitions"]["0"]["precursor"] == (None, "2")
+        assert lib_missing["transitions"]["1"]["precursor"] == (None, "2")
+        feat_missing = os.path.join(tmp, "missing.featureXML")
+        make_featurexml(feat_missing, [["0", "1"]], peptide_refs=["0"])
+        counts = om.count_identifications(lib_missing, feat_missing)
+        assert counts["library_precursor_mz"] == 0, counts
+        assert counts["identified_precursor_mz"] == 0, counts
+        assert counts["identified_peptides"] == 1, counts
+        assert counts["transitions_used"] == 2, counts
+
+        # Valid numeric m/z keeps its raw string in the transition record and
+        # still contributes one distinct precursor identity.
+        valid = os.path.join(tmp, "valid.TraML")
+        valid_transitions = [("v1", "PepGood", "400.5"),
+                             ("v2", "PepGood", "400.5")]
+        make_traml(valid,
+                   proteins=[("ProtA", "uniprot_a")],
+                   peptides=[("PepGood", "AAAA", "2", "ProtA")],
+                   transitions=valid_transitions)
+        lib_valid = om.parse_traml(valid)
+        assert lib_valid["library_precursor_mz"] == 1, lib_valid
+        assert lib_valid["transitions"]["0"]["precursor"] == ("400.5", "2")
+        assert lib_valid["transitions"]["1"]["precursor"] == ("400.5", "2")
+        feat_valid = os.path.join(tmp, "valid.featureXML")
+        make_featurexml(
+            feat_valid, [canonical(valid_transitions, "v1", "v2")],
+            peptide_refs=["0"])
+        counts = om.count_identifications(lib_valid, feat_valid)
+        assert counts["library_precursor_mz"] == 1, counts
+        assert counts["identified_precursor_mz"] == 1, counts
+        assert counts["identified_peptides"] == 1, counts
+        assert counts["transitions_used"] == 2, counts
+
+        # Non-finite numeric values remain an invalid library, not merely an
+        # unsupported precursor m/z.
+        for value in ("nan", "inf", "-inf"):
+            bad = os.path.join(tmp, "nonfinite_%s.TraML" % value.strip("-"))
+            make_traml(bad,
+                       proteins=[("ProtA", "uniprot_a")],
+                       peptides=[("PepBad", "AAAA", "2", "ProtA")],
+                       transitions=[("t1", "PepBad", value)])
+            try:
+                om.parse_traml(bad)
+            except om.OpenSwathMetricsError as exc:
+                assert value in str(exc), exc
+            else:
+                raise AssertionError(
+                    "a non-finite precursor m/z (%r) was accepted" % value)
+    print("PASS: non-numeric precursor m/z contributes no identity")
+
+
 # --- runner verdict path ----------------------------------------------------
 
 
@@ -1643,6 +1751,7 @@ def main():
     test_duplicate_declared_ids_are_rejected()
     test_identified_precursor_mz_counts_used_windows()
     test_missing_precursor_mz_is_fail_closed()
+    test_non_numeric_precursor_mz_contributes_no_identity()
     test_runner_verdict_rejects_unvalidated_assignment()
     print("\nAll openswath_metrics tests passed.")
 

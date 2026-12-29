@@ -617,11 +617,12 @@ def test_boolean_metrics_render_categorical_deltas():
                       cmp_html, re.S)
         assert m and "+50.0%" in m.group(1), "numeric metric lost its numeric delta"
 
-        # Reference results: bool rows get no numeric delta cell, numbers do.
+        # Reference results: bool rows get a categorical delta cell, not a
+        # numeric one, and the cell exists so the row matches the header.
         m = re.search(r"<tr><td>features_match</td>(.*?)</tr>", html_content, re.S)
         assert m, "features_match reference row not found"
         assert "-1.0" not in m.group(1) and "-100.0%" not in m.group(1)
-        assert "→" not in m.group(1)
+        assert "True → False" in m.group(1)
         m = re.search(r"<tr><td>score</td>(.*?)</tr>", html_content, re.S)
         assert m and "+2.0" in m.group(1), "numeric reference metric lost its numeric delta"
         print("  PASS: bool metrics render categorical deltas")
@@ -629,8 +630,204 @@ def test_boolean_metrics_render_categorical_deltas():
         shutil.rmtree(tmpdir)
 
 
+def test_reference_results_delta_column_alignment():
+    """Reference table: delta cells exist exactly when the header has a Δ column."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        run = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "v1"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {"stages": []},
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(run, f)
+        openms_runs, _ = load_results(tmpdir)
+
+        def reference_card(tool_results):
+            out_path = os.path.join(tmpdir, "report.html")
+            import datetime as _dt
+            render(openms_runs[-1], None, openms_runs, tool_results, out_path,
+                   _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+            with open(out_path, encoding="utf-8") as f:
+                page = f.read()
+            start = page.index("<h2>Reference results")
+            return page[start:page.index("</table>", start)]
+
+        def column_counts(card_html):
+            head = re.search(r"<thead>(.*?)</thead>", card_html, re.S).group(1)
+            counts = [len(re.findall(r"<th", head))]
+            body = re.search(r"<tbody>(.*?)</tbody>", card_html, re.S).group(1)
+            for row in re.findall(r"<tr>(.*?)</tr>", body, re.S):
+                counts.append(len(re.findall(r"<td", row)))
+            return counts
+
+        # One tool result: no Δ header, no self-delta cells, counts agree.
+        one_tool = [{"_file": "tools/a.json", "tool": {"name": "ProteoBench", "version": "1"},
+                     "identity": {"dataset": "test"}, "run": {"run_id": "a"},
+                     "metrics": {"note_metric": "hello", "score": 1.5}}]
+        card = reference_card(one_tool)
+        assert "Δ" not in card, "single tool result should not get a Δ header"
+        assert "+0.0%" not in card, "single tool result got a self-delta cell"
+        counts = column_counts(card)
+        assert len(set(counts)) == 1, f"header/body column counts disagree: {counts}"
+
+        # Two tool results: every row matches the Δ header, categorical rows
+        # render a categorical delta instead of being one cell short.
+        two_tools = one_tool + [
+            {"_file": "tools/b.json", "tool": {"name": "ProteoBench", "version": "1"},
+             "identity": {"dataset": "test"}, "run": {"run_id": "b"},
+             "metrics": {"note_metric": "world", "score": 3.0}}]
+        card = reference_card(two_tools)
+        assert "Δ" in card, "two tool results should get a Δ header"
+        counts = column_counts(card)
+        assert len(set(counts)) == 1, f"header/body column counts disagree: {counts}"
+        m = re.search(r"<tr><td>note_metric</td>(.*?)</tr>", card, re.S)
+        assert m and "hello → world" in m.group(1), "categorical row lost its delta cell"
+        m = re.search(r"<tr><td>score</td>(.*?)</tr>", card, re.S)
+        assert m and "+1.5" in m.group(1), "numeric row lost its numeric delta"
+        print("  PASS: reference results delta column matches header")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def test_stage_regression_detection():
     """Stage pass->fail regression should be detected."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        base = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "old"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        current = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "new"}},
+            "run": {"run_id": "2", "run_at": "2026-08-02", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "fail"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(base, f)
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-2.json"), "w") as f:
+            json.dump(current, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        cur = openms_runs[-1]
+        bl = openms_runs[0]
+
+        # Directly test regression detection logic
+        shared = _discover_shared_metrics(cur, bl)
+        cur_c = _flat_compare(cur)
+        base_c = _flat_compare(bl)
+        regressed = []
+        for key in shared:
+            if key.startswith("stage.") and key.endswith(".status"):
+                if cur_c.get(key) != "pass" and base_c.get(key) == "pass":
+                    regressed.append(key)
+        assert "stage.comet.status" in regressed, f"Expected regression detected, got {regressed}"
+
+        # Also verify the rendered HTML contains "Regression detected"
+        import datetime as _dt
+        out_path = os.path.join(tmpdir, "report.html")
+        render(cur, bl, openms_runs, tool_results, out_path, _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+        assert "Regression detected" in html_content
+        print("  PASS: stage regression detection")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_optional_stage_skip_is_not_regression():
+    """An optional stage going pass -> skipped must not be marked as a regression.
+
+    Matches the actual behaviour of benchmark/run_smoke_benchmark.sh, which runs
+    percolator with required: false and records skipped when the small fixture
+    produces too few PSMs. The Status card's own note already says only required
+    stage flips count; the regression check now enforces that.
+    """
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        base = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "old"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "required": False, "wall_time_s": 1.0, "status": "pass"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        current = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "new"}},
+            "run": {"run_id": "2", "run_at": "2026-08-02", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "required": False, "wall_time_s": 0.0,
+                     "status": "skipped",
+                     "reason": "optional stage failed (exit 1); fixture too small for this stage"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(base, f)
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-2.json"), "w") as f:
+            json.dump(current, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        cur = openms_runs[-1]
+        bl = openms_runs[0]
+
+        import datetime as _dt
+        out_path = os.path.join(tmpdir, "report.html")
+        render(cur, bl, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+        assert "No regression detected" in html_content, (
+            "Optional stage skip must not trigger regression detection; "
+            "expected 'No regression detected' in Status card.")
+        assert "Regression detected:" not in html_content, (
+            "Optional stage skip must not surface as 'Regression detected:'.")
+        print("  PASS: optional stage skip is not a regression")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_unflagged_stages_still_detect_regression():
+    """Flagless legacy data: a stage with no `required` key defaults to required.
+
+    benchmark/results/ carries 48 v1-legacy result JSONs that were promoted to
+    v2 without the `required` key being synthesised on the stages. Defaulting
+    unflagged stages to optional would silently hide pass -> fail flips on all
+    of them. The renderer defaults unflagged stages to required (fail-closed),
+    so legacy-vs-legacy and legacy-vs-current comparisons stay detectable
+    unless a runner explicitly writes `required: false`.
+    """
     tmpdir = tempfile.mkdtemp()
     try:
         os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
@@ -667,25 +864,92 @@ def test_stage_regression_detection():
         cur = openms_runs[-1]
         bl = openms_runs[0]
 
-        # Directly test regression detection logic
-        shared = _discover_shared_metrics(cur, bl)
-        cur_c = _flat_compare(cur)
-        base_c = _flat_compare(bl)
-        regressed = []
-        for key in shared:
-            if key.startswith("stage.") and key.endswith(".status"):
-                if cur_c.get(key) != "pass" and base_c.get(key) == "pass":
-                    regressed.append(key)
-        assert "stage.comet.status" in regressed, f"Expected regression detected, got {regressed}"
-
-        # Also verify the rendered HTML contains "Regression detected"
         import datetime as _dt
         out_path = os.path.join(tmpdir, "report.html")
-        render(cur, bl, openms_runs, tool_results, out_path, _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        render(cur, bl, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
         with open(out_path, encoding="utf-8") as f:
             html_content = f.read()
-        assert "Regression detected" in html_content
-        print("  PASS: stage regression detection")
+        assert "Regression detected:" in html_content, (
+            "Flagless stage pass -> fail must still be reported as a regression; "
+            "the fail-closed default treats missing `required` as required.")
+        assert "stage.comet.status" in html_content, (
+            "The regressed stage key must appear in the Status card.")
+        # Status card and stage row must agree on how the flagless stage is treated:
+        # the row should say "(required)" so the report cannot label the same comet both
+        # a regression (Status card) and an "(optional)" stage (Stages card) at once.
+        assert "(required)" in html_content, (
+            "Flagless stage must render as (required) in the Stages card so the row "
+            "label matches the Status card's regression accounting.")
+        assert "(optional)" not in html_content, (
+            "A flagless stage must not render as (optional) under the fail-closed default.")
+        print("  PASS: flagless stage regression still detected (fail-closed default)")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_explicit_optional_overrides_flagless_baseline():
+    """A runner writing `required: false` on the current side opts the stage out.
+
+    Baseline has no `required` key (legacy); the current run marks the stage
+    `required: false`. The stage's pass -> skipped flip must not count as a
+    regression because at least one side is explicitly not required. This is
+    the mixed-vintage case that lets new runners phase in the flag without
+    needing a migration of stored baselines.
+    """
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        base = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "old"}},
+            "run": {"run_id": "1", "run_at": "2026-08-01", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "wall_time_s": 1.0, "status": "pass"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        current = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "new"}},
+            "run": {"run_id": "2", "run_at": "2026-08-02", "cache": "warm"},
+            "performance": {
+                "build": {},
+                "stages": [
+                    {"name": "comet", "required": True, "wall_time_s": 5.0, "status": "pass"},
+                    {"name": "percolator", "required": False, "wall_time_s": 0.0,
+                     "status": "skipped",
+                     "reason": "optional stage failed (exit 1); fixture too small for this stage"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(base, f)
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-2.json"), "w") as f:
+            json.dump(current, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        cur = openms_runs[-1]
+        bl = openms_runs[0]
+
+        import datetime as _dt
+        out_path = os.path.join(tmpdir, "report.html")
+        render(cur, bl, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 8, 27, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+        assert "No regression detected" in html_content, (
+            "Explicit `required: false` on the current side must suppress the "
+            "regression even when the baseline is flagless.")
+        assert "Regression detected:" not in html_content, (
+            "Explicit `required: false` on the current side must not surface "
+            "as 'Regression detected:' in the Status card.")
+        print("  PASS: explicit required: false overrides a flagless baseline")
     finally:
         shutil.rmtree(tmpdir)
 
@@ -740,6 +1004,12 @@ def test_formatter_helpers():
     assert fmt_seconds(3665.0) == "1h 01m 05s"
     assert fmt_bytes(149265170) == "142.4 MiB"
     assert fmt_bytes(41328 * 1024) == "40.4 MiB"
+    assert fmt_delta(5.0, 0.0, True) == "+5.000 (from 0)"
+    assert fmt_delta(-2.5, 0.0, True) == "-2.500 (from 0)"
+    assert fmt_delta(0.0, 0.0, True) == "+0.000 (+0.0%)"
+    assert fmt_delta(0.0, 5.0, True) == "-5.0 (-100.0%)"
+    assert fmt_delta(None, 5.0, True) == "—"
+    assert fmt_delta(5.0, None, True) == "—"
     print("  PASS: formatter helpers")
 
 
@@ -984,6 +1254,22 @@ def test_pick_baseline_unknown_ancestry_falls_back():
         _GH_COMPARE_CACHE.update(old_cache)
         import report_generate
         report_generate._GH_API_DISABLED = old_disabled
+
+
+def test_pick_baseline_oldest_run_has_no_baseline():
+    """The oldest stored run is not compared against a newer one."""
+    runs = [_mk_run("smoke", str(m), "unknown", f"2026-0{m}-01T00:00:00Z")
+            for m in (1, 2, 3)]
+    assert pick_baseline(runs[1], runs, use_sha_ancestry=False) is runs[0]
+    assert pick_baseline(runs[0], runs, use_sha_ancestry=False) is None
+
+
+def test_pick_baseline_needs_run_at_on_both_sides():
+    """Without run_at the order of two runs is unknown, so neither is a baseline."""
+    dated = _mk_run("smoke", "A", "unknown", "2026-01-01T00:00:00Z")
+    undated = _mk_run("smoke", "B", "unknown", "")
+    assert pick_baseline(undated, [dated, undated], use_sha_ancestry=False) is None
+    assert pick_baseline(dated, [dated, undated], use_sha_ancestry=False) is None
 
 
 def test_normalize_openswath_to_v2():
@@ -1302,6 +1588,76 @@ def test_current_run_never_its_own_baseline():
         assert "current vs previous run" not in html, \
             "current run was compared against itself"
         print("  PASS: --current is never its own baseline")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def _write_v1_smoke(path, run_id, run_at, wall):
+    """Write one flat v1 smoke result, as stored before the v2 schema."""
+    v1 = {"schema": "openms-benchmarking/report/v1", "source": "openms",
+          "benchmark": "smoke", "run_id": run_id, "run_at": run_at,
+          "openms_sha": "f1768367fa66f7901b4fa78a9ebece64b2ce9024",
+          "cache": "cold", "verdict": "pass",
+          "build": {"wall_time_s": 60.0, "artifact_bytes": 1024},
+          "stages": [{"name": "comet", "required": True, "exit_code": 0,
+                      "wall_time_s": wall, "cpu_time_s": 0.5,
+                      "peak_rss_kb": 2048, "status": "pass", "reason": ""}]}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(v1, fh)
+
+
+def _render_cmd_html(results_dir, current, baseline=None):
+    """Run render_cmd offline and return the report HTML."""
+    import argparse
+    args = argparse.Namespace(results_dir=results_dir, current=current,
+                              baseline=baseline, no_sha_baseline=True,
+                              out=os.path.join(results_dir, "report.html"))
+    render_cmd(args)
+    with open(args.out, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_current_v1_file_is_promoted():
+    """--current reads its file directly rather than through load_results, so
+    it must promote v1 itself; otherwise a passing v1 run renders as
+    'Verdict is unknown' without its build and stage cards."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        path = os.path.join(tmpdir, "openms", "smoke-5.json")
+        _write_v1_smoke(path, "5", "2026-08-01T00:00:00Z", 1.5)
+        html = _render_cmd_html(tmpdir, path)
+        assert "Verdict is unknown" not in html, "v1 verdict was lost"
+        assert "No regression detected" in html
+        assert "smoke benchmark" in html
+        assert "f1768367fa" in html
+        assert "<h2>Build</h2>" in html, "v1 build metrics were lost"
+        assert "Pipeline stages" in html, "v1 stages were lost"
+        assert "openms/smoke-5.json" in html
+        assert "current vs previous run" not in html, \
+            "promoted current run was compared against itself"
+        print("  PASS: --current promotes a v1 result file")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_baseline_v1_path_is_promoted():
+    """--baseline <path> also reads its file directly: a v1 baseline must be
+    promoted or the comparison has no baseline values at all."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        cur = os.path.join(tmpdir, "results", "openms", "smoke-6.json")
+        base = os.path.join(tmpdir, "elsewhere", "smoke-5.json")
+        _write_v1_smoke(cur, "6", "2026-08-02T00:00:00Z", 2.5)
+        _write_v1_smoke(base, "5", "2026-08-01T00:00:00Z", 1.5)
+        html = _render_cmd_html(os.path.join(tmpdir, "results"), cur, base)
+        row = re.search(r"<tr><td class='mono'>stage\.comet\.wall_time_s</td>"
+                        r"(.*?)</tr>", html, re.S)
+        assert row, "no comparison row for the comet stage"
+        cells = re.findall(r"<td class='num'>(.*?)</td>", row.group(1))
+        assert cells[:2] == ["1.5s", "2.5s"], cells
+        assert "elsewhere/smoke-5.json" in html, "baseline source label was lost"
+        print("  PASS: --baseline <path> promotes a v1 result file")
     finally:
         shutil.rmtree(tmpdir)
 
@@ -2012,6 +2368,136 @@ def test_render_tool_versions_card():
         shutil.rmtree(tmpdir)
 
 
+def test_normalize_smoke_missing_required_defaults_true():
+    """normalize smoke stores a stage without `required` as required (fail-closed),
+    and preserves an explicit `required: false` (the only opt-out). Refs #75."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        raw_path = os.path.join(tmpdir, "smoke.json")
+        raw = {
+            "schema": "openms-benchmarking/report/v1",
+            "source": "openms",
+            "benchmark": "smoke",
+            "milestone": 1,
+            "run_id": "reqtest",
+            "run_at": "2026-12-23T00:00:00Z",
+            "openms_sha": "f1768367fa66f7901b4fa78a9ebece64b2ce9024",
+            "dataset": "smoke fixture",
+            "stages": [
+                {"name": "comet", "exit_code": 0, "wall_time_s": 5.0,
+                 "cpu_time_s": 0.2, "peak_rss_kb": 60000,
+                 "status": "pass", "reason": ""},
+                {"name": "percolator", "required": False, "exit_code": 0,
+                 "wall_time_s": 4.0, "cpu_time_s": 0.1, "peak_rss_kb": 50000,
+                 "status": "skipped", "reason": "too few PSMs"},
+            ],
+            "verdict": "pass",
+        }
+        with open(raw_path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+
+        from report_generate import normalize_smoke
+        normalize_smoke(_normalize_args(raw_path, "reqtest", tmpdir, smoke_json=raw_path))
+
+        out_path = os.path.join(tmpdir, "smoke", "openms", "smoke-reqtest.json")
+        with open(out_path, encoding="utf-8") as fh:
+            stored = json.load(fh)
+        stages = {s["name"]: s for s in stored["performance"]["stages"]}
+        assert stages["comet"]["required"] is True, (
+            "flagless stage must be stored as required (fail-closed), "
+            f"got {stages['comet']['required']!r}")
+        assert stages["percolator"]["required"] is False, (
+            "explicit required: false must survive normalization, "
+            f"got {stages['percolator']['required']!r}")
+        print("  PASS: normalize smoke defaults missing required to true")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_normalize_openswath_missing_required_defaults_true():
+    """normalize openswath stores a stage without `required` as required (fail-closed),
+    and preserves an explicit `required: false`. Refs #75."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        raw_path = os.path.join(tmpdir, "openswath.json")
+        _write_raw_openswath(raw_path, "reqtest", "2026-12-23T00:00:00Z")
+        with open(raw_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        raw["stages"] = [
+            {"name": "openswath_workflow", "exit_code": 0, "wall_time_s": 2.76,
+             "cpu_time_s": 0.21, "peak_rss_kb": 65656,
+             "status": "pass", "reason": ""},
+            {"name": "pyprophet", "required": False, "exit_code": 0,
+             "wall_time_s": 1.0, "cpu_time_s": 0.1, "peak_rss_kb": 40000,
+             "status": "skipped", "reason": "optional"},
+        ]
+        with open(raw_path, "w", encoding="utf-8") as fh:
+            json.dump(raw, fh)
+
+        normalize_openswath(_normalize_args(raw_path, "reqtest", tmpdir))
+
+        out_path = os.path.join(tmpdir, "openswath_dia", "openms",
+                                "openswath_dia-reqtest.json")
+        with open(out_path, encoding="utf-8") as fh:
+            stored = json.load(fh)
+        stages = {s["name"]: s for s in stored["performance"]["stages"]}
+        assert stages["openswath_workflow"]["required"] is True, (
+            "flagless stage must be stored as required (fail-closed), "
+            f"got {stages['openswath_workflow']['required']!r}")
+        assert stages["pyprophet"]["required"] is False, (
+            "explicit required: false must survive normalization, "
+            f"got {stages['pyprophet']['required']!r}")
+        print("  PASS: normalize openswath defaults missing required to true")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_stage_reason_renders_as_valid_table_row():
+    """A stage reason must render inside the table body as its own row.
+
+    The renderer used to append the reason <span> after the closing </tr>,
+    leaving a bare <span> between rows: invalid HTML, and the browser's error
+    recovery decided where it landed. It now renders as a colspan row inside
+    the tbody."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmpdir, "smoke", "openms"), exist_ok=True)
+        v2 = {
+            "schema": "openms-benchmarking/report/v2",
+            "identity": {"benchmark": "smoke", "dataset": "test", "software": {"version": "abc"}},
+            "run": {"run_id": "1", "run_at": "2026-12-26", "cache": "warm"},
+            "performance": {
+                "stages": [
+                    {"name": "percolator", "required": False, "wall_time_s": 4.0,
+                     "cpu_time_s": 0.1, "peak_rss_kb": 50000,
+                     "status": "skipped", "reason": "too few PSMs"},
+                ],
+            },
+            "metrics": {"verdict": "pass"},
+        }
+        with open(os.path.join(tmpdir, "smoke", "openms", "smoke-1.json"), "w") as f:
+            json.dump(v2, f)
+
+        openms_runs, tool_results = load_results(tmpdir)
+        out_path = os.path.join(tmpdir, "report.html")
+        import datetime as _dt
+        render(openms_runs[0], None, openms_runs, tool_results, out_path,
+               _dt.datetime(2026, 12, 26, tzinfo=_dt.timezone.utc))
+        with open(out_path, encoding="utf-8") as f:
+            html_content = f.read()
+
+        assert "too few PSMs" in html_content
+        assert "</tr><span" not in html_content, (
+            "reason span leaked outside the table row")
+        m = re.search(r"<tr class='reason-row'><td></td><td colspan='4'>(.*?)</td></tr>",
+                      html_content, re.S)
+        assert m, "reason row missing from the rendered report"
+        assert "too few PSMs" in m.group(1), "reason text must live in the colspan cell"
+        print("  PASS: stage reason renders as valid table row")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def main():
     print("Running generic renderer tests...\n")
     tests = [
@@ -2030,7 +2516,11 @@ def main():
         test_flat_compare_empty_sections,
         test_smoke_comparison_shows_stage_data,
         test_boolean_metrics_render_categorical_deltas,
+        test_reference_results_delta_column_alignment,
         test_stage_regression_detection,
+        test_optional_stage_skip_is_not_regression,
+        test_unflagged_stages_still_detect_regression,
+        test_explicit_optional_overrides_flagless_baseline,
         test_proteobench_no_spurious_stage_keys,
         test_normalize_openswath_to_v2,
         test_normalize_openswath_rejects_nonfinite,
@@ -2040,6 +2530,8 @@ def main():
         test_pick_baseline_prefers_ancestor_sha,
         test_pick_baseline_falls_back_to_timestamp_when_no_ancestor,
         test_pick_baseline_unknown_ancestry_falls_back,
+        test_pick_baseline_oldest_run_has_no_baseline,
+        test_pick_baseline_needs_run_at_on_both_sides,
         test_normalize_openswath_baseline_comparison,
         test_normalize_openswath_missing_correctness_defaults,
         test_normalize_openswath_missing_or_empty_stages,
@@ -2049,6 +2541,8 @@ def main():
         test_normalize_openswath_package_provenance,
         test_package_run_excluded_from_sha_ancestry,
         test_current_run_never_its_own_baseline,
+        test_current_v1_file_is_promoted,
+        test_baseline_v1_path_is_promoted,
         test_promote_v1_carries_file_reference,
         test_load_results_finds_nested_ci_artifact_layout,
         test_build_history_series_groups_by_benchmark_dataset_runtime,
@@ -2062,6 +2556,9 @@ def main():
         test_normalize_openswath_null_correctness_is_not_fatal,
         test_string_metric_values_are_html_escaped,
         test_render_tool_versions_card,
+        test_normalize_smoke_missing_required_defaults_true,
+        test_normalize_openswath_missing_required_defaults_true,
+        test_stage_reason_renders_as_valid_table_row,
     ]
     passed = 0
     failed = 0

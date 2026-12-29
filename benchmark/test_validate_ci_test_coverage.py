@@ -286,6 +286,182 @@ def test_shell_exclusion_policy():
     print("PASS: shell exclusions require reasons and cannot duplicate CI entries")
 
 
+def test_nested_shell_tests_in_scope():
+    for path in (
+        "benchmark/test_one.sh",
+        "tests/test_two.sh",
+        "tests/unit/test_demo.sh",
+        "benchmark/sub/deeper/test_three.sh",
+    ):
+        assert guard._shell_path_in_scope(path), path
+    for path in (
+        "scripts/test_wrong.sh",
+        "testsuite/test_prefix.sh",
+        "tests/unit/helper.sh",
+        "tests/unit/test_demo.py",
+        "tests/../scripts/test_demo.sh",
+        "benchmark/sub/../../scripts/test_demo.sh",
+        "tests/unit/../test_demo.sh",
+    ):
+        assert not guard._shell_path_in_scope(path), path
+    mismatches = guard.coverage_mismatches(
+        [], ["tests/../scripts/test_demo.sh"], {}, guard._shell_path_in_scope
+    )
+    assert mismatches["out_of_scope"] == ["tests/../scripts/test_demo.sh"], mismatches
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        nested = root / "tests" / "unit" / "test_demo.sh"
+        nested.parent.mkdir(parents=True)
+        nested.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "add", "tests/unit/test_demo.sh"], cwd=root, check=True
+        )
+        with mock.patch.object(guard, "REPO_ROOT", root):
+            discovered = guard.discovered_shell_tests()
+        assert discovered == ["tests/unit/test_demo.sh"], discovered
+
+    stdout = io.StringIO()
+    with mock.patch.object(guard, "discovered_python_tests", return_value=[]), \
+            mock.patch.object(guard, "configured_python_tests", return_value=[]), \
+            mock.patch.object(
+                guard, "discovered_shell_tests", return_value=discovered
+            ), \
+            mock.patch.object(guard, "configured_shell_tests", return_value=[]), \
+            contextlib.redirect_stdout(stdout):
+        result = guard.main()
+    output = stdout.getvalue()
+    assert result == 1, output
+    assert "[SHELL MISSING]" in output, output
+    assert "tests/unit/test_demo.sh" in output, output
+
+    mismatches = guard.coverage_mismatches(
+        discovered, discovered, {}, guard._shell_path_in_scope
+    )
+    assert not any(mismatches.values()), mismatches
+    print("PASS: nested shell tests are discovered and must be listed in CI")
+
+
+def test_tests_outside_list_steps_are_fatal():
+    workflow_text = f"""
+jobs:
+  tests:
+    steps:
+      - name: Check test list coverage
+        run: python tests/validate_ci_test_coverage.py
+      - name: Check shell syntax
+        run: for f in benchmark/*.sh tests/*.sh; do bash -n "$f"; done
+      - name: {guard.PYTHON_WORKFLOW_STEP}
+        run: python benchmark/test_listed.py
+      - name: Run report tests
+        run: python docs/report/test_report.py
+      - name: Run extra shell test
+        run: |
+          set -euo pipefail
+          # moved docs/report/test_moved.py into the list
+          echo "see docs/report/test_moved.py"
+          bash -n tests/test_extra.sh
+          python tools/report.py  # replaces docs/report/test_old.py
+          bash ./tests/test_extra.sh
+      - name: Discover report tests
+        run: python3 -m unittest discover -s docs/report
+      - name: Discover from the report folder
+        run: cd docs/report && python -m pytest -q
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        workflow = Path(tmp) / "workflow.yml"
+        workflow.write_text(workflow_text, encoding="utf-8")
+        with mock.patch.object(guard, "WORKFLOW", workflow):
+            assert guard.tests_in_other_steps() == [
+                ("Run report tests", "docs/report/test_report.py"),
+                ("Run extra shell test", "tests/test_extra.sh"),
+                (
+                    "Discover report tests",
+                    "python3 -m unittest discover -s docs/report",
+                ),
+                ("Discover from the report folder", "python -m pytest -q"),
+            ]
+            stderr = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(stderr):
+                    guard.main()
+            except SystemExit as exc:
+                assert exc.code == 2, exc.code
+            else:
+                raise AssertionError("expected guard configuration failure")
+    report = stderr.getvalue()
+    assert "docs/report/test_report.py in step 'Run report tests'" in report, report
+    assert "tests/test_extra.sh in step 'Run extra shell test'" in report, report
+    assert "python3 -m unittest discover" in report, report
+    print("PASS: a test run outside the shared lists fails the guard")
+
+
+def test_python_scope_includes_docs_and_tests():
+    nested = "docs/report/test_report.py"
+    assert guard._python_path_in_scope(nested)
+    assert guard._python_path_in_scope("tests/test_report.py")
+    assert not guard._python_path_in_scope("scripts/test_report.py")
+    mismatches = guard.coverage_mismatches(
+        [nested], [], {}, guard._python_path_in_scope
+    )
+    assert mismatches["missing"] == [nested], mismatches
+    print("PASS: Python tests under docs/ and tests/ must be listed")
+
+
+def test_python_tests_under_tests_dir_in_scope():
+    for path in (
+        "benchmark/test_one.py",
+        "docs/report/test_report.py",
+        "tests/test_two.py",
+        "tests/unit/test_demo.py",
+        "benchmark/sub/deeper/test_three.py",
+    ):
+        assert guard._python_path_in_scope(path), path
+    for path in (
+        "scripts/test_wrong.py",
+        "testsuite/test_prefix.py",
+        "tests/unit/helper.py",
+        "tests/unit/test_demo.sh",
+        "tests/../scripts/test_demo.py",
+        "benchmark/sub/../../scripts/test_demo.py",
+    ):
+        assert not guard._python_path_in_scope(path), path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        py_test = root / "tests" / "test_from_tests_dir.py"
+        py_test.parent.mkdir(parents=True)
+        py_test.write_text("assert True\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "add", "tests/test_from_tests_dir.py"], cwd=root, check=True
+        )
+        with mock.patch.object(guard, "REPO_ROOT", root):
+            discovered = guard.discovered_python_tests()
+        assert discovered == ["tests/test_from_tests_dir.py"], discovered
+
+    stdout = io.StringIO()
+    with mock.patch.object(
+                guard, "discovered_python_tests", return_value=discovered
+            ), \
+            mock.patch.object(guard, "configured_python_tests", return_value=[]), \
+            mock.patch.object(guard, "discovered_shell_tests", return_value=[]), \
+            mock.patch.object(guard, "configured_shell_tests", return_value=[]), \
+            contextlib.redirect_stdout(stdout):
+        result = guard.main()
+    output = stdout.getvalue()
+    assert result == 1, output
+    assert "[PYTHON MISSING]" in output, output
+    assert "tests/test_from_tests_dir.py" in output, output
+
+    mismatches = guard.coverage_mismatches(
+        discovered, discovered, {}, guard._python_path_in_scope
+    )
+    assert not any(mismatches.values()), mismatches
+    print("PASS: Python tests under tests/ are discovered and must be listed in CI")
+
+
 def main():
     test_shell_fixture_parser()
     test_python_fixture_parser()
@@ -294,6 +470,10 @@ def main():
     test_shell_mismatch_classes()
     test_shell_mismatch_exit_and_diagnostics()
     test_shell_exclusion_policy()
+    test_nested_shell_tests_in_scope()
+    test_tests_outside_list_steps_are_fatal()
+    test_python_scope_includes_docs_and_tests()
+    test_python_tests_under_tests_dir_in_scope()
     print("\nAll CI test coverage guard tests passed.")
 
 

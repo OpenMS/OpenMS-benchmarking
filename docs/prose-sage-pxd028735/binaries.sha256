@@ -1,0 +1,11 @@
+# Expected SHA-256 digests of the pinned engine executables.
+#
+# These binaries are not redistributed with this repository. reproduce.sh hashes
+# the executable you configure with --prose-bin / --sage-bin (or PROSE_BIN /
+# SAGE_BIN) and compares the digest with the value below; the path recorded in
+# hashes.sha256 is only the audit machine's copy, never a lookup key.
+#
+# ProSE: OpenMS PR #9975 build (OpenMS/OpenMS pull request 9975).
+# Sage:  sage 0.15.0-beta.2, prebuilt x86_64-unknown-linux-gnu release binary.
+56958d4e428fa3c7af4b8501f63d08075d0d59bea5e371b3a77b580cf7a263dd  ProSE
+d1a96a7d14836f0846a55cede74456595169399abdc6a12e468f234eb4fcf7c0  Sage

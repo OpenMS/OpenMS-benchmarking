@@ -25,6 +25,7 @@ import html
 import importlib.util
 import os
 import re
+import subprocess
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -268,18 +269,28 @@ def _landing_page(n_json, include_latest=True):
 
 
 def _upstream_head(upstream_dir):
-    """Read the HEAD SHA of a local upstream clone (no network)."""
-    head = os.path.join(upstream_dir, ".git", "HEAD")
-    if not os.path.exists(head):
-        raise SystemExit(f"--latest-from {upstream_dir} is not a git clone (no .git/HEAD)")
-    with open(head, encoding="utf-8") as fh:
-        content = fh.read().strip()
-    if content.startswith("ref:"):
-        ref = content.split(":", 1)[1].strip()
-        ref_path = os.path.join(upstream_dir, ".git", ref)
-        with open(ref_path, encoding="utf-8") as fh:
-            return fh.read().strip()
-    return content
+    """Resolve the HEAD SHA of a local upstream clone (no network)."""
+    git_marker = os.path.join(upstream_dir, ".git")
+    bare = (
+        os.path.isfile(os.path.join(upstream_dir, "HEAD"))
+        and os.path.isdir(os.path.join(upstream_dir, "objects"))
+    )
+    # Do not accidentally resolve the HEAD of a parent repository when the
+    # supplied directory is not itself a clone.
+    if not (os.path.exists(git_marker) or bare):
+        raise SystemExit(f"--latest-from {upstream_dir} is not a git clone")
+    try:
+        proc = subprocess.run(
+            ["git", "-C", upstream_dir, "rev-parse", "--verify", "HEAD"],
+            capture_output=True, text=True, check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(
+            f"--latest-from {upstream_dir}: git rev-parse failed: {exc.stderr.strip()}"
+        ) from exc
+    except OSError as exc:
+        raise SystemExit(f"--latest-from {upstream_dir}: cannot run git: {exc}") from exc
+    return proc.stdout.strip()
 
 
 def main(argv=None):

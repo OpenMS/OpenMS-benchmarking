@@ -158,7 +158,10 @@ def fmt_delta(cur, prev, numeric):
     if not numeric:
         return "same" if cur == prev else f"{prev} → {cur}"
     if prev == 0:
-        return "—"
+        if cur == 0:
+            return "+0.000 (+0.0%)"
+        sign = "+" if cur >= 0 else ""
+        return f"{sign}{cur:.3f} (from 0)"
     d = cur - prev
     pct = d / prev * 100.0
     sign = "+" if d >= 0 else ""
@@ -468,8 +471,8 @@ def pick_baseline(current, openms_runs, use_sha_ancestry=True):
     even when newer unrelated runs exist. When no ancestor run is known, or
     ancestry cannot be resolved (offline, rate-limited, unknown SHAs), fall
     back to the timestamp rule: the latest run of the same benchmark with
-    run_at < current's (or simply the latest other run when run_at is
-    missing). use_sha_ancestry=False (--no-sha-baseline) skips the ancestry
+    run_at < current's, or None when no run is known to be older (run_at may
+    be missing). use_sha_ancestry=False (--no-sha-baseline) skips the ancestry
     step entirely.
     """
     if not openms_runs:
@@ -498,10 +501,8 @@ def pick_baseline(current, openms_runs, use_sha_ancestry=True):
 
     cur_at = _run_at(current)
     same_bench.sort(key=lambda r: _run_at(r))
-    if not cur_at:
-        return same_bench[-1]
-    before = [r for r in same_bench if _run_at(r) < cur_at]
-    return before[-1] if before else same_bench[-1]
+    before = [r for r in same_bench if _run_at(r) and _run_at(r) < cur_at]
+    return before[-1] if before else None
 
 
 # ---------------------------------------------------------------------------
@@ -578,7 +579,10 @@ def _stage_rows(stages):
     rows = ""
     for st in stages:
         cls = status_class(st.get("status", ""))
-        req = "required" if st.get("required") else "optional"
+        # Match the fail-closed default used by the Status card's regression check: a stage
+        # with no `required` key is treated as required, so the row label stays consistent
+        # with how a missing-flag pass -> fail flip is reported.
+        req = "required" if st.get("required", True) else "optional"
         reason = st.get("reason") or ""
         reason = f'<span class="dim"> — {html.escape(reason)}</span>' if reason else ""
         rows += (
@@ -588,8 +592,17 @@ def _stage_rows(stages):
             f"<td class='num'>{fmt_seconds(st.get('wall_time_s', 0))}</td>"
             f"<td class='num'>{st.get('cpu_time_s', 0):.2f} s</td>"
             f"<td class='num'>{fmt_bytes(st.get('peak_rss_kb', 0) * 1024)}</td>"
-            f"</tr>{reason}"
+            f"</tr>"
         )
+        # The reason belongs inside the table body as its own row: appending it
+        # after </tr> leaves a bare <span> between rows, which is invalid HTML
+        # and makes the browser's error recovery decide where it lands.
+        if reason:
+            rows += (
+                f"<tr class='reason-row'>"
+                f"<td></td><td colspan='4'>{reason}</td>"
+                f"</tr>"
+            )
     return rows
 
 
@@ -909,8 +922,11 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
             cells = "".join(
                 f"<td class='num'>{esc(_fmt_metric(mk, v))}</td>" for v in vals
             )
-            if all(_is_numeric_value(v) for v in vals if v is not None):
-                cells += f"<td class='num'>{html.escape(fmt_delta(vals[-1], vals[0], True))}</td>"
+            if len(tool_results) > 1:
+                numeric = all(
+                    _is_numeric_value(v) for v in vals if v is not None
+                ) and any(v is not None for v in vals)
+                cells += f"<td class='num'>{html.escape(fmt_delta(vals[-1], vals[0], numeric))}</td>"
             trows += f"<tr><td>{esc(mk)}</td>{cells}</tr>"
         # Build tool metadata display
         tool_meta_rows = ""
@@ -1012,9 +1028,27 @@ def render(current, baseline, openms_runs, tool_results, out_path, generated):
         if baseline:
             cur_c = _flat_compare(current)
             base_c = _flat_compare(baseline)
+            # Only required stages count as regressions. An optional stage that
+            # flips pass -> skipped/fail is expected (e.g. run_smoke_benchmark.sh
+            # records percolator as skipped when the small fixture produces too
+            # few PSMs) and must not be reported. A stage is treated as required
+            # here only when both runs mark it required; a change in the required
+            # flag itself is not what this status card is reporting.
+            #
+            # A stage with no `required` key is treated as required (fail-closed).
+            # Legacy v1 results promoted to v2 do not carry the flag, and
+            # defaulting unflagged stages to optional would silently hide
+            # regressions on them. Only an explicit `required: false` from a
+            # runner (as benchmark/run_smoke_benchmark.sh writes for percolator)
+            # opts a stage out of regression counting.
+            cur_required = {s.get("name"): s.get("required", True) for s in _stages(current)}
+            base_required = {s.get("name"): s.get("required", True) for s in _stages(baseline)}
             regressed = []
             for key in shared:
                 if key.startswith("stage.") and key.endswith(".status"):
+                    stage_name = key[len("stage."):-len(".status")]
+                    if not (cur_required.get(stage_name) and base_required.get(stage_name)):
+                        continue
                     if cur_c.get(key) != "pass" and base_c.get(key) == "pass":
                         regressed.append(key)
             if regressed:
@@ -1072,7 +1106,9 @@ def normalize_smoke(args):
     for st in raw.get("stages", []):
         stages.append({
             "name": st.get("name"),
-            "required": bool(st.get("required")),
+            # Fail closed like the renderer: a stage without `required` is stored as
+            # required, so a missing flag can never silently become an optional stage.
+            "required": st.get("required", True),
             "exit_code": st.get("exit_code"),
             "wall_time_s": st.get("wall_time_s"),
             "cpu_time_s": st.get("cpu_time_s"),
@@ -1215,7 +1251,9 @@ def normalize_openswath(args):
             sys.exit(f"stage {st.get('name', '?')!r}: non-finite peak_rss_kb; refusing to normalize")
         stages.append({
             "name": st.get("name"),
-            "required": bool(st.get("required")),
+            # Fail closed like the renderer: a stage without `required` is stored as
+            # required, so a missing flag can never silently become an optional stage.
+            "required": st.get("required", True),
             "exit_code": st.get("exit_code"),
             "wall_time_s": st.get("wall_time_s"),
             "cpu_time_s": st.get("cpu_time_s"),
@@ -1555,7 +1593,7 @@ def _resolve_baseline_ref(ref, openms_runs, results_dir):
         with open(ref, encoding="utf-8") as fh:
             data = json.load(fh)
         data["_file"] = os.path.relpath(ref, results_dir).replace(os.sep, "/")
-        return data
+        return _promote_v1(data)
     sys.exit(f"--baseline {ref!r}: no stored run id, SHA or file matches")
 
 
@@ -1568,6 +1606,7 @@ def render_cmd(args):
         with open(args.current, encoding="utf-8") as fh:
             current = json.load(fh)
         current["_file"] = os.path.relpath(args.current, results_dir).replace(os.sep, "/")
+        current = _promote_v1(current)
     else:
         current = openms_runs[-1]
     if args.baseline:

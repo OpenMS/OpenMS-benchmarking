@@ -64,7 +64,8 @@ jobs:
             benchmark/report/test_generic_renderer.py \
             benchmark/report/test_v2_schema.py \
             benchmark/test_dashboard_generate.py \
-            benchmark/test_dashboard_preview.py; do
+            benchmark/test_dashboard_preview.py \
+            docs/prose-sage-pxd028735/test_reproduce_and_bundle.py; do
             echo "== python $f"
             python "$f"
           done
@@ -79,3 +80,4 @@ jobs:
           bash tests/test_pages_assembly.sh
           bash tests/test_persist_step.sh
           bash tests/test_prepare_pxd028735_soce_sha.sh
+          bash tests/test_prepare_prose_inputs_sha.sh

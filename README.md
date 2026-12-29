@@ -370,12 +370,21 @@ python3 benchmark/validate_definitions.py
 Testing
 --------
 
+The [PR checks workflow](.github/workflows/pr-checks.yml) is the source of
+truth for the complete check set. To reproduce it locally, use Bash and
+Python 3.12 from the repository root. Install the Python dependency:
+
 ```bash
-python3 benchmark/report/test_v2_schema.py         # v1 -> v2 promotion, result layout loading
-python3 benchmark/report/test_generic_renderer.py  # rendering all benchmark types, dynamic
-                                                   # stage/metric discovery, regression
-                                                   # detection, OpenSwath normalization end-to-end
+python -m pip install --disable-pip-version-check "PyYAML==6.0.3"
 ```
+
+Keep `jq` on your `PATH` for `tests/test_id_validation.sh` and
+`tests/test_dispatch_step.sh`.
+
+Run the workflow's `run:` blocks in order: shell syntax checks, benchmark
+definition validation, the test-list coverage guard, all Python suites, and
+all shell contract tests. The workflow lists the exact commands and files;
+running only the report tests does not reproduce the PR checks.
 
 Repository structure
 --------
