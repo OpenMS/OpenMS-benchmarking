@@ -63,6 +63,8 @@ jobs:
             benchmark/test_validate_ci_test_coverage.py \
             benchmark/report/test_generic_renderer.py \
             benchmark/report/test_v2_schema.py \
+            benchmark/test_dashboard_generate.py \
+            benchmark/test_dashboard_preview.py \
             docs/prose-sage-pxd028735/test_reproduce_and_bundle.py; do
             echo "== python $f"
             python "$f"

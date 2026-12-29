@@ -9,7 +9,9 @@ import shutil
 
 # Add parent directory to path so we can import report_generate
 sys.path.insert(0, os.path.dirname(__file__))
-from report_generate import normalize_smoke, normalize_proteobench, load_results, _promote_v1, SCHEMA_V2
+from report_generate import (normalize_smoke, normalize_proteobench, load_results,
+                             _promote_v1, SCHEMA_V2, quantile_summary,
+                             intermediate_quant_summary)
 
 def test_v1_promotion():
     """Test that v1 results are promoted to v2 correctly."""
@@ -218,6 +220,42 @@ def test_load_results_mixed_layout():
         print("PASS: load_results mixed layout test")
         return True
 
+def test_quantile_summary_matches_a_box_plot():
+    """Five numbers, linear interpolation, and no invention for no values."""
+    assert quantile_summary([]) is None
+    summary = quantile_summary([0.40, 0.10, 0.30, 0.20])
+    assert summary["n"] == 4
+    assert (summary["min"], summary["max"]) == (0.10, 0.40)
+    assert abs(summary["q1"] - 0.175) < 1e-9
+    assert abs(summary["median"] - 0.25) < 1e-9
+    assert abs(summary["q3"] - 0.325) < 1e-9
+    print("PASS: quantile summary")
+    return True
+
+
+def test_intermediate_summary_reads_only_usable_rows():
+    """The CSV cutoff and the |epsilon| sign are applied; bad rows are skipped."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "intermediate.csv")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write("nr_observed,species,epsilon\n")
+            handle.write("3,HUMAN,-0.20\n")     # kept, sign dropped
+            handle.write("6,HUMAN,0.40\n")      # kept
+            handle.write("2,HUMAN,9.00\n")      # below the cutoff
+            handle.write("4,YEAST,\n")           # no epsilon
+            handle.write("5,YEAST,nan\n")        # not a finite number
+            handle.write("1,ECOLI,0.10\n")      # below the cutoff
+        summary = intermediate_quant_summary(path, 3)
+    assert summary is not None, summary
+    assert summary["rows"] == 2, summary
+    assert summary["cutoff_min_observed"] == 3
+    assert summary["global"]["min"] == 0.20 and summary["global"]["max"] == 0.40
+    assert list(summary["by_species"]) == ["HUMAN"], summary
+    assert summary["source_file"] == "intermediate.csv"
+    print("PASS: intermediate summary")
+    return True
+
+
 if __name__ == "__main__":
     print("Running v2 schema tests...")
     print()
@@ -228,6 +266,8 @@ if __name__ == "__main__":
         test_load_results_v1_layout,
         test_load_results_v2_layout,
         test_load_results_mixed_layout,
+        test_quantile_summary_matches_a_box_plot,
+        test_intermediate_summary_reads_only_usable_rows,
     ]
     
     passed = 0

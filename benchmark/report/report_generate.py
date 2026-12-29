@@ -1439,6 +1439,75 @@ def normalize_prose_peptdeep(args):
     print(f"normalized ProSE+PeptDeep run result -> {out_path}")
 
 
+# Five-number summary points, in the order they are drawn in a box plot.
+QUANT_POINTS = (("min", 0.0), ("q1", 0.25), ("median", 0.5),
+                ("q3", 0.75), ("max", 1.0))
+
+
+def quantile_summary(values):
+    """The five-number summary of a list of finite numbers.
+
+    Returns None for an empty list. The quartiles use linear interpolation
+    between the two nearest ordered values, the same rule the dashboard's
+    box plot uses, so both charts agree.
+    """
+    ordered = sorted(values)
+    if not ordered:
+        return None
+
+    def at(fraction):
+        position = (len(ordered) - 1) * fraction
+        low = int(math.floor(position))
+        high = min(low + 1, len(ordered) - 1)
+        return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+    summary = {"n": len(ordered)}
+    for point, fraction in QUANT_POINTS:
+        summary[point] = at(fraction)
+    return summary
+
+
+def intermediate_quant_summary(path, cutoff):
+    """The |log2 error| spread of one ProteoBench intermediate table.
+
+    The scoring step keeps one row per precursor with its ``epsilon`` (the
+    log2 A/B ratio minus the expected ratio) and ``nr_observed`` (in how many
+    runs the precursor was seen). Rows at or above ``cutoff`` observed runs
+    give a five-number summary of the absolute error, per species and once for
+    all precursors. This is the same cutoff the headline metric uses, so the
+    stored median of the summary equals the stored median absolute error.
+
+    Nothing is estimated: a row without a usable epsilon is skipped. Returns
+    None when no row is usable.
+    """
+    rows = []
+    with open(path, encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            try:
+                observed = int(float(row.get("nr_observed") or ""))
+                epsilon = float(row.get("epsilon") or "")
+            except (TypeError, ValueError):
+                continue
+            if observed < cutoff or not math.isfinite(epsilon):
+                continue
+            species = str(row.get("species") or "").strip() or "unknown"
+            rows.append((species, abs(epsilon)))
+    overall = quantile_summary([value for _species, value in rows])
+    if overall is None:
+        return None
+    by_species = {}
+    for species, value in rows:
+        by_species.setdefault(species, []).append(value)
+    return {
+        "source_file": os.path.basename(path),
+        "cutoff_min_observed": cutoff,
+        "rows": len(rows),
+        "global": overall,
+        "by_species": {name: quantile_summary(values)
+                       for name, values in sorted(by_species.items())},
+    }
+
+
 def normalize_proteobench(args):
     """Convert a local ProteoBench scoring JSON into a normalized v2 tool result."""
     with open(args.pb_json, encoding="utf-8") as fh:
@@ -1488,6 +1557,15 @@ def normalize_proteobench(args):
             "intermediate_hash": raw.get("intermediate_hash", ""),
         },
     }
+    intermediate = getattr(args, "intermediate", "")
+    if intermediate:
+        summary = intermediate_quant_summary(intermediate, args.cutoff)
+        if summary is None:
+            print(f"warning: no usable epsilon rows in {intermediate}",
+                  file=sys.stderr)
+        else:
+            summary["intermediate_hash"] = out["proteobench"]["intermediate_hash"]
+            out["quantification"] = summary
     safe = re.sub(r"[^A-Za-z0-9._-]+", "-", args.label or "result").strip("-")
     out_path = args.out or os.path.join(
         args.results_dir, "proteobench", "reference", f"proteobench-{safe}.json"
@@ -1600,6 +1678,11 @@ def main():
                     help="dataset id/label, e.g. PXD028735 (HYE mixed-species)")
     pp.add_argument("--results-dir", default="benchmark/results")
     pp.add_argument("--out")
+    pp.add_argument("--intermediate", default="",
+                    help="ProteoBench intermediate CSV: stores the |log2 error| "
+                         "five-number summary per species (quantification block)")
+    pp.add_argument("--cutoff", type=int, default=3,
+                    help="minimum observed runs kept in the summary (default: 3)")
     pp.set_defaults(fn=normalize_proteobench)
 
     pr = pn.add_parser("prose-peptdeep", help="normalize raw ProSE+PeptDeep benchmark output into v2")

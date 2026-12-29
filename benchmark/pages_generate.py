@@ -21,6 +21,7 @@ wall-clock timestamps anywhere).
 """
 
 import argparse
+import html
 import importlib.util
 import os
 import re
@@ -32,6 +33,11 @@ _PC_PATH = os.path.join(_HERE, "proteobench_compare.py")
 _spec = importlib.util.spec_from_file_location("proteobench_compare", _PC_PATH)
 pc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pc)
+
+_SITE_TEXT_PATH = os.path.join(_HERE, "site_text.py")
+_spec = importlib.util.spec_from_file_location("site_text", _SITE_TEXT_PATH)
+st = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(st)
 
 
 def _label_local_rows(summary):
@@ -81,6 +87,7 @@ def _nav(active, include_latest=True):
     pinned_label = "[Reference view (pinned)]" if active == "pinned" else "Reference view (pinned) &mdash; default"
     latest_label = "[Latest view]" if active == "latest" else "Latest view (optional)"
     links = (
+        '<a href="dashboard.html">Benchmark dashboard</a> | '
         '<a href="index.html">Overview</a> | '
         f'<a href="pinned.html">{pinned_label}</a>'
     )
@@ -164,25 +171,41 @@ _INDEX_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenMS Benchmarking &mdash; ProteoBench External-Context Comparison</title>
+<title>OpenMS Benchmarking</title>
 <style>
 body{{font-family:sans-serif;margin:2rem;max-width:60rem;line-height:1.5;}}
 .viewcard{{border:1px solid #ccc;border-radius:6px;padding:1rem 1.2rem;margin:1rem 0;}}
 .viewcard h2{{margin:0 0 0.4rem 0;font-size:1.15rem;}}
 .pinned{{border-left:6px solid #1a56db;}}
 .latest{{border-left:6px solid #b45309;}}
+.dashboard{{border-left:6px solid #047857;}}
+.dashboard h2{{font-size:1.3rem;}}
 code{{background:#f3f4f6;padding:0.1rem 0.3rem;border-radius:3px;}}
 .muted{{color:#555;}}
 </style>
 </head>
 <body>
-<h1>OpenMS Benchmarking &mdash; ProteoBench External-Context Comparison</h1>
-<p>Descriptive external context for our OpenMS/quantms results against the
-ProteoBench <code>{module_id}</code> submissions (PXD028735, QE HF-X HYE
-ion-LFQ DDA). Descriptive only &mdash; no ranking is implied.</p>
+<h1>OpenMS Benchmarking</h1>
+
+<p>{lead}</p>
+
+<p class="muted">{note}</p>
+
+<div class="viewcard dashboard">
+<h2><a href="dashboard.html">Benchmark dashboard &mdash; start here</a></h2>
+<p>Every stored OpenMS benchmark run in one place: the latest run of each
+benchmark/dataset/runtime-source series, history charts (wall time, peak
+RSS, and identification yield wherever the results record it), and a
+filterable table of all runs. Identification yield is shown first whenever
+it is available; runtime and memory are supporting performance measurements,
+not a measure of benchmark quality.</p>
+</div>
+
+<p>This site also hosts the supporting views below. The external-context
+comparison is descriptive only &mdash; no ranking is implied.</p>
 
 <div class="viewcard pinned">
-<h2><a href="pinned.html">Reference view (pinned) &mdash; default</a></h2>
+<h2><a href="pinned.html">ProteoBench reference view (pinned) &mdash; default</a></h2>
 <p>The vendored, byte-verbatim snapshot of
 <code>{upstream_repo}</code> @ <code>{source_commit}</code>
 ({n_json} submission JSONs; per-file SHA256 hashes in
@@ -202,7 +225,8 @@ each run's runtime provenance (exact-SHA source build vs nightly
 debian package). Regenerated on every site build.</p>
 </div>
 
-<p class="muted"><strong>Provenance.</strong> Upstream:
+<p class="muted"><strong>Provenance.</strong> This site comes from
+<a href="{repo_url}">{repo_name}</a>. Upstream:
 <code>{upstream_repo}</code>; pinned commit:
 <code>{source_commit}</code>; module: <code>{module_id}</code>.
 Local results are produced by our own ProteoBench scorer runs (see
@@ -232,6 +256,10 @@ def _landing_page(n_json, include_latest=True):
     site never advertises a latest.html that was not written.
     """
     return _INDEX_TEMPLATE.format(
+        lead=html.escape(st.LEAD),
+        note=html.escape(st.NOTE),
+        repo_url=html.escape(st.REPO_URL, quote=True),
+        repo_name=html.escape(st.REPO_NAME),
         module_id=pc.MODULE_ID,
         upstream_repo=pc.UPSTREAM_REPO,
         source_commit=pc.SOURCE_COMMIT,
