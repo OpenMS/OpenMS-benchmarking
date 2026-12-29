@@ -21,6 +21,7 @@ wall-clock timestamps anywhere).
 """
 
 import argparse
+import html
 import importlib.util
 import os
 import re
@@ -31,6 +32,11 @@ _PC_PATH = os.path.join(_HERE, "proteobench_compare.py")
 _spec = importlib.util.spec_from_file_location("proteobench_compare", _PC_PATH)
 pc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pc)
+
+_SITE_TEXT_PATH = os.path.join(_HERE, "site_text.py")
+_spec = importlib.util.spec_from_file_location("site_text", _SITE_TEXT_PATH)
+st = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(st)
 
 
 def _label_local_rows(summary):
@@ -174,6 +180,10 @@ code{{background:#f3f4f6;padding:0.1rem 0.3rem;border-radius:3px;}}
 <body>
 <h1>OpenMS Benchmarking</h1>
 
+<p>{lead}</p>
+
+<p class="muted">{note}</p>
+
 <div class="viewcard dashboard">
 <h2><a href="dashboard.html">Benchmark dashboard &mdash; start here</a></h2>
 <p>Every stored OpenMS benchmark run in one place: the latest run of each
@@ -215,7 +225,8 @@ each run's runtime provenance (exact-SHA source build vs nightly
 debian package). Regenerated on every site build.</p>
 </div>
 
-<p class="muted"><strong>Provenance.</strong> Upstream:
+<p class="muted"><strong>Provenance.</strong> This site comes from
+<a href="{repo_url}">{repo_name}</a>. Upstream:
 <code>{upstream_repo}</code>; pinned commit:
 <code>{source_commit}</code>; module: <code>{module_id}</code>.
 Local results are produced by our own ProteoBench scorer runs (see
@@ -230,6 +241,10 @@ historical ProteoBench submissions.</p>
 
 def _landing_page(n_json):
     return _INDEX_TEMPLATE.format(
+        lead=html.escape(st.LEAD),
+        note=html.escape(st.NOTE),
+        repo_url=html.escape(st.REPO_URL, quote=True),
+        repo_name=html.escape(st.REPO_NAME),
         module_id=pc.MODULE_ID,
         upstream_repo=pc.UPSTREAM_REPO,
         source_commit=pc.SOURCE_COMMIT,

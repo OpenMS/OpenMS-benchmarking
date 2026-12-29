@@ -350,11 +350,16 @@ def main():
         check("dashboard.html is written", bool(page))
         check("page is large enough for the sanity check", len(page.encode("utf-8")) >= 10000,
               f"{len(page.encode('utf-8'))} bytes")
-        for marker in ("<!DOCTYPE html>", "Reading these numbers", "All runs"):
+        # Stable content markers of the dashboard page (titles come and go with
+        # the design; these do not).
+        for marker in ("<!DOCTYPE html>", "id=\"runs-table\"",
+                       "data-panel=\"history\""):
             check(f"page contains marker {marker!r}", marker in page)
         check("page renders a fixture run id", "42333314804" in page)
-        check("page states yield as unavailable rather than 0",
-              "unavailable" in page.lower())
+        # These fixture runs store no identification or quantification metric:
+        # the page must say so instead of drawing a zero.
+        check("page states the missing metric instead of drawing 0",
+              "records no identification or quantification metric" in page)
 
         # -- the artifact README renders from its template -----------------
         readme_repo = tmp / "readme"
