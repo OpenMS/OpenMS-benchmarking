@@ -1618,6 +1618,66 @@ def _render_cmd_html(results_dir, current, baseline=None):
         return fh.read()
 
 
+def _render_cmd_exit_message(results_dir, current=None, baseline=None):
+    """Run render_cmd offline, expecting it to exit; return the message."""
+    import argparse
+    args = argparse.Namespace(results_dir=results_dir, current=current,
+                              baseline=baseline, no_sha_baseline=True,
+                              out=os.path.join(results_dir, "report.html"))
+    try:
+        render_cmd(args)
+    except SystemExit as exc:
+        assert isinstance(exc.code, str), f"expected a message, got {exc.code!r}"
+        return exc.code
+    raise AssertionError("render_cmd did not exit")
+
+
+def test_baseline_directory_exits_with_message():
+    """--baseline <directory> must name the flag and the reason."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        _write_v1_smoke(os.path.join(tmpdir, "openms", "smoke-5.json"),
+                        "5", "2026-08-01T00:00:00Z", 1.5)
+        msg = _render_cmd_exit_message(tmpdir, baseline=tmpdir)
+        assert "--baseline " in msg, msg
+        assert "is a directory" in msg, msg
+        print("  PASS: --baseline <directory> exits with a message")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_baseline_invalid_json_exits_with_message():
+    """--baseline <file that is not JSON> must report the parse error."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        _write_v1_smoke(os.path.join(tmpdir, "openms", "smoke-5.json"),
+                        "5", "2026-08-01T00:00:00Z", 1.5)
+        bad = os.path.join(tmpdir, "notjson.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("not json")
+        msg = _render_cmd_exit_message(tmpdir, baseline=bad)
+        assert "cannot read result JSON" in msg, msg
+        assert "Expecting value" in msg, msg
+        print("  PASS: --baseline <invalid JSON> exits with a message")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_current_missing_file_exits_with_message():
+    """--current <missing path> must name the flag and the reason."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        _write_v1_smoke(os.path.join(tmpdir, "openms", "smoke-5.json"),
+                        "5", "2026-08-01T00:00:00Z", 1.5)
+        msg = _render_cmd_exit_message(
+            tmpdir, current=os.path.join(tmpdir, "missing.json"))
+        assert "--current " in msg, msg
+        assert "No such file or directory" in msg, msg
+        print("  PASS: --current <missing path> exits with a message")
+    finally:
+        shutil.rmtree(tmpdir)
+
+
 def test_current_v1_file_is_promoted():
     """--current reads its file directly rather than through load_results, so
     it must promote v1 itself; otherwise a passing v1 run renders as
@@ -2543,6 +2603,9 @@ def main():
         test_current_run_never_its_own_baseline,
         test_current_v1_file_is_promoted,
         test_baseline_v1_path_is_promoted,
+        test_baseline_directory_exits_with_message,
+        test_baseline_invalid_json_exits_with_message,
+        test_current_missing_file_exits_with_message,
         test_promote_v1_carries_file_reference,
         test_load_results_finds_nested_ci_artifact_layout,
         test_build_history_series_groups_by_benchmark_dataset_runtime,
