@@ -1,0 +1,103 @@
+{
+  "schema": "openms-benchmarking/report/v2",
+  "identity": {
+    "benchmark": "openswath_dia",
+    "benchmark_version": 2,
+    "dataset": "OpenSwathWorkflow_1 (DIA, 7 peptides, 5 SWATH windows)",
+    "software": {
+      "name": "OpenMS",
+      "version": "71e7a08d33cc5324ce21ee8def4cd7e2d1298343"
+    },
+    "configuration": {},
+    "runtime": {
+      "runtime_source": "package",
+      "package": {
+        "filename": "OpenMS-3.7.0-pre-nightly-2026-12-28-Debian-Linux-x86_64.deb",
+        "sha256": "766d21753def4747775583ebd59db4f5bda887e696f4196d0b06eca0f2096602",
+        "archive_dir": "2026.12.29",
+        "date": "2026-12-28"
+      }
+    }
+  },
+  "run": {
+    "run_id": "52440905791",
+    "run_at": "2026-12-29T03:27:17Z",
+    "cache": "none"
+  },
+  "performance": {
+    "wall_time_s": 5.13,
+    "cpu_time_s": 0.16,
+    "peak_rss_kb": 86428,
+    "build": {
+      "wall_time_s": 0.0,
+      "artifact_bytes": 737144212
+    },
+    "stages": [
+      {
+        "name": "openswath_workflow",
+        "required": true,
+        "exit_code": 0,
+        "wall_time_s": 5.13,
+        "cpu_time_s": 0.16,
+        "peak_rss_kb": 86428,
+        "status": "pass",
+        "reason": ""
+      }
+    ]
+  },
+  "metrics": {
+    "verdict": "pass",
+    "identified_features": 6,
+    "feature_quality_sum": 13.887464,
+    "total_intensity": 149891.59,
+    "library_peptides": 7,
+    "library_peptides_identifiable": 6,
+    "library_peptides_orphan": 1,
+    "library_precursor_mz": 6,
+    "library_transitions": 18,
+    "identified_peptides": 6,
+    "identified_precursor_mz": 6,
+    "identified_proteins": 1,
+    "transitions_used": 18,
+    "library_coverage": 1.0
+  },
+  "correctness": {
+    "expected_features": 6,
+    "actual_features": 6,
+    "features_match": true,
+    "overall_quality_sum": 13.887464,
+    "total_intensity": 149891.59,
+    "qc_charge_distribution": [
+      [
+        1,
+        19
+      ],
+      [
+        2,
+        19
+      ],
+      [
+        3,
+        19
+      ]
+    ],
+    "library_peptides": 7,
+    "library_peptides_identifiable": 6,
+    "library_peptides_orphan": 1,
+    "library_precursor_mz": 6,
+    "library_transitions": 18,
+    "library_transitions_total": 18,
+    "library_compound_transitions": 0,
+    "identified_peptides": 6,
+    "identified_precursor_mz": 6,
+    "identified_proteins": 1,
+    "transitions_used": 18,
+    "library_coverage": 1.0,
+    "assignment_evidence": "anchor",
+    "features_without_anchor": 0,
+    "ambiguous_hit_features": 0
+  },
+  "tool_versions": {
+    "openswath_version": "3.7.0-pre-nightly-2026-12-28 Dec 29 2026, 01:35:09, Revision: 71e7a08"
+  }
+}
