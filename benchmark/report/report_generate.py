@@ -1498,6 +1498,19 @@ def normalize_proteobench(args):
     print(f"normalized tool result -> {out_path}")
 
 
+def _load_result_json(path, flag):
+    """Read a result JSON file given on the command line. A bad path ends
+    the run with a message that names the flag and the reason, and exit
+    status 1, instead of a traceback."""
+    if os.path.isdir(path):
+        sys.exit(f"{flag} {path!r}: is a directory, expected a result JSON file")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError) as exc:
+        sys.exit(f"{flag} {path!r}: cannot read result JSON: {exc}")
+
+
 def _resolve_baseline_ref(ref, openms_runs, results_dir):
     """Resolve a --baseline reference: a stored run id, an OpenMS SHA (short
     or full), or a path to a result JSON file."""
@@ -1512,8 +1525,7 @@ def _resolve_baseline_ref(ref, openms_runs, results_dir):
         sys.exit(f"--baseline {ref!r}: SHA matches {len(candidates)} stored runs; "
                  "disambiguate with the full SHA or a run id")
     if os.path.exists(ref):
-        with open(ref, encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = _load_result_json(ref, "--baseline")
         data["_file"] = os.path.relpath(ref, results_dir).replace(os.sep, "/")
         return _promote_v1(data)
     sys.exit(f"--baseline {ref!r}: no stored run id, SHA or file matches")
@@ -1525,8 +1537,7 @@ def render_cmd(args):
     if not openms_runs:
         sys.exit(f"no OpenMS run results found under {results_dir}/openms")
     if args.current:
-        with open(args.current, encoding="utf-8") as fh:
-            current = json.load(fh)
+        current = _load_result_json(args.current, "--current")
         current["_file"] = os.path.relpath(args.current, results_dir).replace(os.sep, "/")
         current = _promote_v1(current)
     else:
