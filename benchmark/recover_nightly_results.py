@@ -708,16 +708,17 @@ def import_run(repo_dir: Path, branch: str, item: Validated) -> None:
                 f"for run {item.bench_id}: {staged}"
             )
         subject = f"Recover package-mode benchmark results (benchmark run {item.bench_id})"
-        source_run = (
-            f"Nightly run #{item.nightly}"
-            if item.nightly is not None
-            else f"Benchmark run {item.bench_id}"
-        )
-        body = (
-            f"{source_run} failed to persist this run while results "
-            f"still targeted protected main. Imported from the retained benchmark "
-            f"artifact; contents unmodified."
-        )
+        if item.nightly is not None:
+            body = (
+                f"Nightly run #{item.nightly} failed to persist this run while results "
+                f"still targeted protected main. Imported from the retained benchmark "
+                f"artifact; contents unmodified."
+            )
+        else:
+            body = (
+                f"Imported benchmark run {item.bench_id} from its retained benchmark "
+                f"artifacts; contents unmodified."
+            )
         git(repo_dir, "commit", "-m", subject, "-m", body)
     except BaseException:
         git(repo_dir, "reset", "-q", "--", *rel_paths, check=False)
