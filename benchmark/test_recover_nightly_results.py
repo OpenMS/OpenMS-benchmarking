@@ -510,6 +510,10 @@ class RecoveryFlowTest(unittest.TestCase):
             if line
         }
         self.assertEqual(committed, set(expected))
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn(f"Imported benchmark run {NEW_BENCH_ID}", body)
+        self.assertNotIn("failed to persist", body)
+        self.assertIn("contents unmodified", body)
 
     def test_rejects_truncated_manifest_before_staging(self) -> None:
         self.provenance_mode = "truncated"
@@ -581,6 +585,9 @@ class RecoveryFlowTest(unittest.TestCase):
         self.assertEqual(git(self.repo, "rev-list", "--count", "HEAD").strip(), "2")
         subject = git(self.repo, "log", "-1", "--format=%s").strip()
         self.assertIn(f"benchmark run {BENCH_ID}", subject)
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn(f"Nightly run #{rnr.NIGHTLY_BY_BENCH[BENCH_ID]} failed to persist", body)
+        self.assertIn("contents unmodified", body)
 
     def test_apply_requires_the_data_branch_checked_out(self) -> None:
         self.assertEqual(rnr.main(self._args("--apply")), 2)
