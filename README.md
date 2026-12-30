@@ -46,7 +46,7 @@ Features
 - Schema-versioned JSON results; older v1 files are promoted automatically
 - Benchmark-agnostic HTML report comparing the current run against the stored
   baseline, with a regression verdict
-- Standard-library-only Python tooling
+- Python standard library for benchmark runners and reporting
 
 Benchmarks
 --------
@@ -211,6 +211,9 @@ the script: keep the code checkout on `main` and give the script a separate
 worktree of `benchmark-results` through `--repo-dir`.
 
 ```bash
+# Install the schema validator in your Python environment.
+python -m pip install "jsonschema[format-nongpl]==4.25.1"
+
 # Once, from the main checkout that contains the script:
 #   (omit -b when a local benchmark-results branch already exists)
 git fetch origin
@@ -241,9 +244,10 @@ must also carry the same package identity (`identity.runtime.package`:
 `filename`, `sha256`, `archive_dir`, `date`, each a non-empty string) - the
 same contract the nightly workflow enforces before staging - so a
 mixed-package or pair missing the required package identity is refused rather than imported.
-For provenance-enabled runs, recovery also requires both manifests, validates
-their schema, benchmark ID, run ID and success status, and commits all four
-files atomically. The five historical runs built into the command are explicitly
+Nightly persistence and recovery ignore diagnostics from failed attempts. Both
+paths validate each manifest against the published schema, check for a successful
+run, and match the benchmark ID, run ID and package metadata to the results
+before staging all four files. The five historical runs built into recovery are explicitly
 recognized as pre-provenance legacy pairs; any other run must contain both
 manifests, and a single missing manifest always fails.
 Re-running the same selection is safe: runs already present byte-identically

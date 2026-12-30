@@ -21,6 +21,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import recover_nightly_results as rnr  # noqa: E402
+import provenance  # noqa: E402
 
 BENCH_ID = "42333314804"
 NEW_BENCH_ID = "50000000000"
@@ -69,12 +70,18 @@ def payload(
     }
 
 
-def provenance_payload(bench_id: str, benchmark: str) -> dict:
-    return {
-        "schema": rnr.PROVENANCE_SCHEMA,
-        "benchmark": {"id": benchmark},
-        "run": {"id": bench_id, "status": "success"},
-    }
+def provenance_payload(bench_id: str, benchmark: str, package: dict = _DEFAULT_PACKAGE) -> dict:
+    return provenance.build_manifest(
+        benchmark=benchmark,
+        definition_path=Path(__file__).with_name("missing.json"),
+        dataset_id=None, dataset_revision=None, dataset_files=[], metadata_file=None,
+        parameters=["runtime_source=package"] + [
+            f"package_{field}={value}" for field, value in package.items()
+        ],
+        openms_commit=None, benchmarking_repo=Path(__file__).parent,
+        started_at="2026-11-07T03:17:21Z", completed_at="2026-11-07T03:18:21Z",
+        run_id=bench_id, status="success", exit_code=0, failure_message=None,
+    )
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -205,8 +212,17 @@ class ValidationTest(unittest.TestCase):
         path = self._write(
             provenance_payload(BENCH_ID, "smoke"), name="provenance-smoke.json"
         )
-        rnr.validate_provenance(path, BENCH_ID, "smoke")
+        rnr.validate_provenance(path, BENCH_ID, "smoke", _DEFAULT_PACKAGE)
         cases = {
+            "truncated": lambda data: data.pop("environment"),
+            "nested": lambda data: data["dataset"].pop("files"),
+            "timestamp": lambda data: data["run"].update(started_at="invalid"),
+            "failure": lambda data: data["run"].update(failure={"exit_code": 1, "message": "failed"}),
+            "runtime": lambda data: data["benchmark"]["parameters"].update(runtime_source="source"),
+            **{
+                field: lambda data, key=field: data["benchmark"]["parameters"].pop("package_" + key)
+                for field in _DEFAULT_PACKAGE
+            },
             "schema": lambda data: data.__setitem__("schema", "wrong"),
             "benchmark": lambda data: data["benchmark"].__setitem__("id", "other"),
             "benchmark_shape": lambda data: data.__setitem__("benchmark", []),
@@ -220,7 +236,7 @@ class ValidationTest(unittest.TestCase):
                 mutate(data)
                 with self.assertRaises(rnr.RecoveryError):
                     rnr.validate_provenance(
-                        self._write(data, name=f"{label}.json"), BENCH_ID, "smoke"
+                        self._write(data, name=f"{label}.json"), BENCH_ID, "smoke", _DEFAULT_PACKAGE
                     )
 
 
@@ -319,6 +335,16 @@ class DownloadArtifactTest(unittest.TestCase):
         self.assertFalse((self.tmp / "artifact-125.zip").exists())
 
 class ArtifactSelectionTest(unittest.TestCase):
+    def test_retry_ignores_diagnostics_but_requires_a_successful_artifact(self):
+        artifacts = [
+            {"name": "benchmark-results-abc", "id": 1},
+            {"name": "benchmark-openswath-diagnostics-abc", "id": 2},
+        ]
+        with self.assertRaises(rnr.RecoveryError):
+            rnr.select_artifacts(artifacts)
+        artifacts.append({"name": "benchmark-openswath-abc", "id": 3})
+        self.assertEqual(rnr.select_artifacts(artifacts)["openswath_dia"]["id"], 3)
+
     def test_requires_exactly_one_of_each(self) -> None:
         ok = [
             {"name": "benchmark-results-abc", "id": 1, "expired": False},
@@ -404,7 +430,7 @@ class RecoveryFlowTest(unittest.TestCase):
             json.dumps(payload(run_id, benchmark, package=self.package_overrides.get(benchmark, _DEFAULT))),
             encoding="utf-8",
         )
-        write_manifest = self.provenance_mode in ("both", "mismatch")
+        write_manifest = self.provenance_mode in ("both", "mismatch", "truncated")
         if self.provenance_mode == "smoke-only":
             write_manifest = benchmark == "smoke"
         if write_manifest:
@@ -412,8 +438,13 @@ class RecoveryFlowTest(unittest.TestCase):
             manifest_run_id = run_id
             if self.provenance_mode == "mismatch" and benchmark == "openswath_dia":
                 manifest_run_id = "999"
+            manifest = provenance_payload(manifest_run_id, benchmark)
+            if self.provenance_mode == "truncated" and benchmark == "openswath_dia":
+                del manifest["sources"], manifest["dataset"], manifest["environment"]
+                manifest["benchmark"] = {"id": benchmark}
+                manifest["run"] = {"id": run_id, "status": "success"}
             (dest / manifest_name).write_text(
-                json.dumps(provenance_payload(manifest_run_id, benchmark)),
+                json.dumps(manifest),
                 encoding="utf-8",
             )
         # Decoy that must be ignored by discovery.
@@ -479,6 +510,17 @@ class RecoveryFlowTest(unittest.TestCase):
             if line
         }
         self.assertEqual(committed, set(expected))
+
+    def test_rejects_truncated_manifest_before_staging(self) -> None:
+        self.provenance_mode = "truncated"
+        self._assert_pair_rejected()
+
+    def test_rejects_different_package_in_both_manifests(self) -> None:
+        self.provenance_mode = "both"
+        self.package_overrides["smoke"] = self.package_overrides["openswath_dia"] = dict(
+            _DEFAULT_PACKAGE, sha256="1" * 64
+        )
+        self._assert_pair_rejected()
 
     def test_rejects_single_missing_provenance_manifest(self) -> None:
         self.provenance_mode = "smoke-only"

@@ -25,7 +25,8 @@ What this tool does
    ``date``) enforced by the nightly persistence guard, so a mixed-package
    pair can never be imported;
 3c. validates both ``openms-benchmarking/provenance/v1`` manifests and requires
-   their benchmark IDs, run IDs and success status to match. The five known
+   their benchmark IDs, run IDs, success status and package metadata to match
+   the results. The five known
    pre-provenance recovery runs are the only explicitly accepted legacy pairs;
    one missing manifest always fails;
 4. refreshes ``origin/main`` and ``origin/<data branch>`` first and refuses to
@@ -83,10 +84,10 @@ import sys
 import tempfile
 import zipfile
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path, PurePosixPath
 
 SCHEMA = "openms-benchmarking/report/v2"
-PROVENANCE_SCHEMA = "openms-benchmarking/provenance/v1"
 DEFAULT_REPO = "OpenMS/OpenMS-benchmarking"
 DEFAULT_BRANCH = "benchmark-results"
 DEFAULT_MIN_RUN_AT = "2026-11-06T03:21:53Z"
@@ -187,7 +188,9 @@ def select_artifacts(artifacts: list[dict]) -> dict[str, dict]:
         matches = [
             a
             for a in artifacts
-            if str(a.get("name", "")).startswith(prefix + "-") and not a.get("expired")
+            if isinstance(a.get("name"), str) and a["name"].startswith(prefix + "-")
+            and not a["name"].startswith(prefix + "-diagnostics-")
+            and not a.get("expired")
         ]
         if len(matches) != 1:
             names = [a.get("name") for a in matches]
@@ -390,39 +393,38 @@ def validate_result(
     return run_at
 
 
-def validate_provenance(path: Path, bench_id: str, benchmark: str) -> None:
-    """Validate a manifest against the nightly persistence identity contract."""
+@cache
+def _provenance_validator():
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError as exc:
+        raise RecoveryError("Install 'jsonschema[format-nongpl]==4.25.1' to validate provenance") from exc
+
+    schema_path = Path(__file__).with_name("provenance.schema.json")
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    return Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+
+
+def validate_provenance(path: Path, bench_id: str, benchmark: str, package: dict) -> None:
+    """Check the published schema and bind the manifest to its package result."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise RecoveryError(f"{path.name}: not valid provenance JSON ({exc})") from exc
-    if not isinstance(data, dict):
-        raise RecoveryError(f"{path.name}: provenance JSON is not an object")
-    if data.get("schema") != PROVENANCE_SCHEMA:
-        raise RecoveryError(
-            f"{path.name}: provenance schema is {data.get('schema')!r}, "
-            f"expected {PROVENANCE_SCHEMA!r}"
-        )
-    manifest_benchmark = data.get("benchmark")
-    if not isinstance(manifest_benchmark, dict):
-        raise RecoveryError(f"{path.name}: provenance benchmark is not an object")
-    if manifest_benchmark.get("id") != benchmark:
-        raise RecoveryError(
-            f"{path.name}: provenance benchmark id is "
-            f"{manifest_benchmark.get('id')!r}, expected {benchmark!r}"
-        )
-    run = data.get("run")
-    if not isinstance(run, dict):
-        raise RecoveryError(f"{path.name}: provenance run is not an object")
-    if str(run.get("id")) != bench_id:
-        raise RecoveryError(
-            f"{path.name}: provenance run id is {run.get('id')!r}, "
-            f"expected {bench_id!r}"
-        )
-    if run.get("status") != "success":
-        raise RecoveryError(
-            f"{path.name}: provenance status is {run.get('status')!r}, expected 'success'"
-        )
+    error = next(_provenance_validator().iter_errors(data), None)
+    if error is not None:
+        raise RecoveryError(f"{path.name}: invalid provenance at {error.json_path}: {error.message}")
+    if data["benchmark"]["id"] != benchmark:
+        raise RecoveryError(f"{path.name}: expected provenance benchmark {benchmark!r}")
+    run = data["run"]
+    if run["id"] != bench_id or run["status"] != "success":
+        raise RecoveryError(f"{path.name}: expected successful benchmark run {bench_id}")
+    parameters = data["benchmark"]["parameters"]
+    if parameters.get("runtime_source") != "package":
+        raise RecoveryError(f"{path.name}: expected package runtime in provenance")
+    for field in REQUIRED_PACKAGE_FIELDS:
+        if parameters.get("package_" + field) != package[field]:
+            raise RecoveryError(f"{path.name}: provenance package mismatch: {field}")
 
 
 REQUIRED_PACKAGE_FIELDS = ("filename", "sha256", "archive_dir", "date")
@@ -435,8 +437,8 @@ def package_identity(path: Path) -> object:
     return runtime.get("package")
 
 
-def validate_package_pair(smoke_path: Path, openswath_path: Path, bench_id: str) -> None:
-    """Both arms of one benchmark run must describe the same OpenMS package.
+def validate_package_pair(smoke_path: Path, openswath_path: Path, bench_id: str) -> dict:
+    """Return the validated OpenMS package shared by both results.
 
     Mirrors the nightly persistence guard exactly: each required field must be
     a non-empty string on both arms and all four must match. Unknown extra
@@ -471,6 +473,7 @@ def validate_package_pair(smoke_path: Path, openswath_path: Path, bench_id: str)
                 f"openswath: {field} smoke={packages['smoke'][field]!r} "
                 f"openswath={packages['openswath'][field]!r}"
             )
+    return packages["smoke"]
 
 
 # ---------------------------------------------------------------------------
@@ -632,7 +635,7 @@ def collect(
                 provenance_paths[benchmark] = manifest
         # Both arms must describe one package before anything is staged: a mixed
         # or incomplete pair must never leave a half-staged file behind.
-        validate_package_pair(result_paths["smoke"], result_paths["openswath_dia"], bench_id)
+        package = validate_package_pair(result_paths["smoke"], result_paths["openswath_dia"], bench_id)
         present_manifests = set(provenance_paths)
         expected_manifests = set(PROVENANCE_FILES)
         if present_manifests != expected_manifests:
@@ -645,7 +648,7 @@ def collect(
             print(f"      legacy artifacts: run {bench_id} predates provenance manifests")
         else:
             for benchmark, manifest in provenance_paths.items():
-                validate_provenance(manifest, bench_id, benchmark)
+                validate_provenance(manifest, bench_id, benchmark, package)
         for benchmark, result in result_paths.items():
             rel = f"{dest_dirs[benchmark]}/{result.name}"
             target = staging / "validated" / rel

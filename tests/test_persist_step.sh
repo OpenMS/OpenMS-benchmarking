@@ -61,6 +61,9 @@ steps = doc["jobs"]["persist-nightly-package-results"]["steps"]
 step = next(s for s in steps if s.get("name", "").startswith("Extract result JSONs"))
 with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as fh:
     fh.write(step["run"])
+download = next(s for s in steps if s.get("name") == "Download benchmark result artifacts")
+with open(sys.argv[2] + ".download", "w", encoding="utf-8", newline="\n") as fh:
+    fh.write(download["run"])
 PY
 
 BENCH_RUN_ID="42333314804"
@@ -340,14 +343,18 @@ PY
 }
 
 make_provenance_json() {
-  "$PYTHON" - "$1" "$2" "$3" <<'PY'
+  PYTHONPATH="$BENCH_DIR/benchmark" "$PYTHON" - "$1" "$2" "$3" "$PKG_OK" "${4:-valid}" <<'PY'
 import json, sys
-path, benchmark, run_id = sys.argv[1:]
-json.dump({
-    "schema": "openms-benchmarking/provenance/v1",
-    "benchmark": {"id": benchmark},
-    "run": {"id": run_id, "status": "success"},
-}, open(path, "w", encoding="utf-8"))
+from test_recover_nightly_results import provenance_payload
+
+path, benchmark, run_id, package, mode = sys.argv[1:]
+manifest = provenance_payload(run_id, benchmark, json.loads(package))
+if mode == "truncated":
+    del manifest["environment"]
+elif mode == "mismatch":
+    manifest["benchmark"]["parameters"]["package_sha256"] = "0" * 64
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(manifest, fh)
 PY
 }
 
@@ -373,7 +380,7 @@ run_extract_case() {
     openswath_dia "$BENCH_RUN_ID" "$ow_rt" "$ow_pkg"
   make_provenance_json "$WORKX/downloaded/provenance-smoke.json" smoke "$BENCH_RUN_ID"
   make_provenance_json "$WORKX/downloaded/openswath_dia/provenance-openswath_dia.json" \
-    openswath_dia "$BENCH_RUN_ID"
+    openswath_dia "$BENCH_RUN_ID" "${8:-valid}"
 
   # Run the step the way GitHub Actions does (bash -e -o pipefail) rather than
   # sourcing it: errexit is suppressed inside a subshell that is part of an
@@ -381,6 +388,7 @@ run_extract_case() {
   set +e
   (
     cd "$WORKX"
+    export PYTHONPATH="$BENCH_DIR"
     export BENCH_RUN_ID
     export PATH="$TMP/bin:$PATH"
     bash -e -o pipefail "$EXTRACT_STEP"
@@ -415,11 +423,38 @@ run_extract_case() {
   fi
 }
 
+# A retry can retain a diagnostics ZIP from the failed attempt.
+mkdir -p "$TMP/retry"
+cat > "$TMP/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  */artifacts\?*) echo '{"total_count":3,"artifacts":[{"name":"benchmark-results-abc","id":1},{"name":"benchmark-openswath-diagnostics-abc","id":2},{"name":"benchmark-openswath-abc","id":3}]}' ;;
+  */artifacts/1/zip|*/artifacts/3/zip) cat fixture.zip ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$TMP/bin/gh"
+(
+  cd "$TMP/retry"
+  export GITHUB_REPOSITORY=OpenMS/OpenMS-benchmarking BENCH_RUN_ID
+  export PYTHONPATH="$BENCH_DIR" PATH="$TMP/bin:$PATH"
+  python3 -c 'import zipfile; zipfile.ZipFile("fixture.zip", "w").writestr("result.txt", "ok")'
+  bash -e -o pipefail "$EXTRACT_STEP.download"
+  [[ -f artifact-1.zip && -f artifact-3.zip && ! -e artifact-2.zip ]]
+)
+echo "OK:   retry downloads both results and skips failed-attempt diagnostics"
+
 echo "== package-pair consistency guard (actual Extract result JSONs step) =="
 echo
 
 run_extract_case "matching package metadata stages both JSONs" \
   "$PKG_OK" "$PKG_OK" 0 "provenance valid"
+
+run_extract_case "truncated OpenSwath manifest fails before staging" \
+  "$PKG_OK" "$PKG_OK" 1 "invalid provenance" package package truncated
+
+run_extract_case "manifest must describe the result package" \
+  "$PKG_OK" "$PKG_OK" 1 "provenance package mismatch: sha256" package package mismatch
 
 run_extract_case "differing sha256 fails" \
   "$PKG_OK" "$(pkg "$FNAME_A" "$SHA_B" 2026.11.07 2026-11-06)" \

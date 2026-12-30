@@ -139,19 +139,31 @@ jobs:
             exit 1
           fi
 
+      - name: Set up Python for manifest validation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install provenance validator
+        run: python3 -m pip install --disable-pip-version-check "jsonschema[format-nongpl]==4.25.1"
+
       - name: Download benchmark result artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p downloaded
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BENCH_RUN_ID/artifacts" --paginate \
-            --jq '.artifacts[] | select(.name | test("^benchmark-(results|openswath)-")) | .id' \
-            > artifact-ids.txt
-          if [ ! -s artifact-ids.txt ]; then
-            echo "::error::benchmark run $BENCH_RUN_ID produced no benchmark-results-*/benchmark-openswath-* artifacts"
-            exit 1
-          fi
+          python3 - "$GITHUB_REPOSITORY" "$BENCH_RUN_ID" > artifact-ids.txt <<'PY'
+          import sys
+          from benchmark.recover_nightly_results import RecoveryError, list_artifacts, select_artifacts
+
+          try:
+              results = select_artifacts(list_artifacts(*sys.argv[1:]))
+          except RecoveryError as exc:
+              sys.exit(str(exc))
+          for artifact in results.values():
+              print(artifact["id"])
+          PY
           while read -r artifact_id; do
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "artifact-$artifact_id.zip"
             unzip -o -q "artifact-$artifact_id.zip" -d downloaded
@@ -189,8 +201,10 @@ jobs:
           # anything behind for the commit step to pick up.
           python3 - "$smoke" "$openswath" "$smoke_provenance" "$openswath_provenance" "$BENCH_RUN_ID" <<'PY'
           import json, sys
+          from pathlib import Path
+          from benchmark.recover_nightly_results import REQUIRED_PACKAGE_FIELDS, RecoveryError, validate_provenance
+
           smoke_path, openswath_path, smoke_prov, openswath_prov, expected = sys.argv[1:]
-          REQUIRED = ("filename", "sha256", "archive_dir", "date")
           packages = {}
           for label, path in (("smoke", smoke_path), ("openswath", openswath_path)):
               with open(path, encoding="utf-8") as fh:
@@ -219,7 +233,7 @@ jobs:
               # A field must be a non-empty string: a truthy non-string (true,
               # 123, []) would otherwise pass and corrupt the report's
               # provenance rows.
-              absent = [k for k in REQUIRED
+              absent = [k for k in REQUIRED_PACKAGE_FIELDS
                         if not isinstance(pkg.get(k), str) or not pkg.get(k)]
               if absent:
                   sys.exit(f"{label}: identity.runtime.package is missing required metadata: "
@@ -229,7 +243,7 @@ jobs:
           # is the unit of comparison, so a mixed pair would present one nightly
           # build as two. Compare the contract fields only, so additive schema
           # changes (extra package metadata) stay compatible.
-          for field in REQUIRED:
+          for field in REQUIRED_PACKAGE_FIELDS:
               if packages["smoke"][field] != packages["openswath"][field]:
                   sys.exit(f"package identity mismatch for run {expected}: {field} "
                            f"smoke={packages['smoke'][field]!r} "
@@ -239,15 +253,10 @@ jobs:
               ("smoke", smoke_prov, "smoke"),
               ("openswath", openswath_prov, "openswath_dia"),
           ):
-              with open(path, encoding="utf-8") as fh:
-                  provenance = json.load(fh)
-              if provenance.get("schema") != "openms-benchmarking/provenance/v1":
-                  sys.exit(f"{label}: invalid provenance schema: {provenance.get('schema')!r}")
-              if (provenance.get("benchmark") or {}).get("id") != benchmark:
-                  sys.exit(f"{label}: provenance benchmark id does not match {benchmark!r}")
-              run = provenance.get("run") or {}
-              if str(run.get("id")) != expected or run.get("status") != "success":
-                  sys.exit(f"{label}: provenance run id/status does not match successful run {expected}")
+              try:
+                  validate_provenance(Path(path), expected, benchmark, packages[label])
+              except RecoveryError as exc:
+                  sys.exit(str(exc))
           print("result JSONs and provenance valid; package runtime, run_id and package-pair identity verified")
           PY
           mkdir -p "persist-staging/openms" "persist-staging/openswath_dia/openms" \
