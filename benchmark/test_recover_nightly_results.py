@@ -21,8 +21,10 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import recover_nightly_results as rnr  # noqa: E402
+import provenance  # noqa: E402
 
 BENCH_ID = "42333314804"
+NEW_BENCH_ID = "50000000000"
 MIN_RUN_AT = rnr.parse_run_at(rnr.DEFAULT_MIN_RUN_AT)
 
 
@@ -66,6 +68,20 @@ def payload(
         },
         "metrics": {"verdict": "pass"},
     }
+
+
+def provenance_payload(bench_id: str, benchmark: str, package: dict = _DEFAULT_PACKAGE) -> dict:
+    return provenance.build_manifest(
+        benchmark=benchmark,
+        definition_path=Path(__file__).with_name("missing.json"),
+        dataset_id=None, dataset_revision=None, dataset_files=[], metadata_file=None,
+        parameters=["runtime_source=package"] + [
+            f"package_{field}={value}" for field, value in package.items()
+        ],
+        openms_commit=None, benchmarking_repo=Path(__file__).parent,
+        started_at="2026-11-07T03:17:21Z", completed_at="2026-11-07T03:18:21Z",
+        run_id=bench_id, status="success", exit_code=0, failure_message=None,
+    )
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -192,6 +208,37 @@ class ValidationTest(unittest.TestCase):
         with self.assertRaises(rnr.RecoveryError):
             rnr.validate_result(path, BENCH_ID, "smoke", MIN_RUN_AT)
 
+    def test_validates_provenance_identity(self) -> None:
+        path = self._write(
+            provenance_payload(BENCH_ID, "smoke"), name="provenance-smoke.json"
+        )
+        rnr.validate_provenance(path, BENCH_ID, "smoke", _DEFAULT_PACKAGE)
+        cases = {
+            "truncated": lambda data: data.pop("environment"),
+            "nested": lambda data: data["dataset"].pop("files"),
+            "timestamp": lambda data: data["run"].update(started_at="invalid"),
+            "failure": lambda data: data["run"].update(failure={"exit_code": 1, "message": "failed"}),
+            "runtime": lambda data: data["benchmark"]["parameters"].update(runtime_source="source"),
+            **{
+                field: lambda data, key=field: data["benchmark"]["parameters"].pop("package_" + key)
+                for field in _DEFAULT_PACKAGE
+            },
+            "schema": lambda data: data.__setitem__("schema", "wrong"),
+            "benchmark": lambda data: data["benchmark"].__setitem__("id", "other"),
+            "benchmark_shape": lambda data: data.__setitem__("benchmark", []),
+            "run_id": lambda data: data["run"].__setitem__("id", "999"),
+            "run_shape": lambda data: data.__setitem__("run", []),
+            "status": lambda data: data["run"].__setitem__("status", "failure"),
+        }
+        for label, mutate in cases.items():
+            with self.subTest(label=label):
+                data = provenance_payload(BENCH_ID, "smoke")
+                mutate(data)
+                with self.assertRaises(rnr.RecoveryError):
+                    rnr.validate_provenance(
+                        self._write(data, name=f"{label}.json"), BENCH_ID, "smoke", _DEFAULT_PACKAGE
+                    )
+
 
 class DownloadArtifactTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -288,6 +335,16 @@ class DownloadArtifactTest(unittest.TestCase):
         self.assertFalse((self.tmp / "artifact-125.zip").exists())
 
 class ArtifactSelectionTest(unittest.TestCase):
+    def test_retry_ignores_diagnostics_but_requires_a_successful_artifact(self):
+        artifacts = [
+            {"name": "benchmark-results-abc", "id": 1},
+            {"name": "benchmark-openswath-diagnostics-abc", "id": 2},
+        ]
+        with self.assertRaises(rnr.RecoveryError):
+            rnr.select_artifacts(artifacts)
+        artifacts.append({"name": "benchmark-openswath-abc", "id": 3})
+        self.assertEqual(rnr.select_artifacts(artifacts)["openswath_dia"]["id"], 3)
+
     def test_requires_exactly_one_of_each(self) -> None:
         ok = [
             {"name": "benchmark-results-abc", "id": 1, "expired": False},
@@ -340,6 +397,7 @@ class RecoveryFlowTest(unittest.TestCase):
         self.staging = self.tmp / "staging"
         # Per-benchmark package override, used by the package-pair tests below.
         self.package_overrides: dict[str, object] = {}
+        self.provenance_mode = "none"
 
         self._patches = [
             mock.patch.object(rnr, "list_artifacts", side_effect=self._artifacts),
@@ -372,19 +430,36 @@ class RecoveryFlowTest(unittest.TestCase):
             json.dumps(payload(run_id, benchmark, package=self.package_overrides.get(benchmark, _DEFAULT))),
             encoding="utf-8",
         )
+        write_manifest = self.provenance_mode in ("both", "mismatch", "truncated")
+        if self.provenance_mode == "smoke-only":
+            write_manifest = benchmark == "smoke"
+        if write_manifest:
+            manifest_name, _manifest_dir = rnr.PROVENANCE_FILES[benchmark]
+            manifest_run_id = run_id
+            if self.provenance_mode == "mismatch" and benchmark == "openswath_dia":
+                manifest_run_id = "999"
+            manifest = provenance_payload(manifest_run_id, benchmark)
+            if self.provenance_mode == "truncated" and benchmark == "openswath_dia":
+                del manifest["sources"], manifest["dataset"], manifest["environment"]
+                manifest["benchmark"] = {"id": benchmark}
+                manifest["run"] = {"id": run_id, "status": "success"}
+            (dest / manifest_name).write_text(
+                json.dumps(manifest),
+                encoding="utf-8",
+            )
         # Decoy that must be ignored by discovery.
         (dest / "tools").mkdir(exist_ok=True)
         (dest / "tools" / f"smoke-{run_id}.json").write_text("{}", encoding="utf-8")
         return dest
 
-    def _args(self, *extra: str) -> list[str]:
+    def _args(self, *extra: str, run_id: str = BENCH_ID) -> list[str]:
         return [
             "--repo-dir",
             str(self.repo),
             "--staging-dir",
             str(self.staging),
             "--runs",
-            BENCH_ID,
+            run_id,
             *extra,
         ]
 
@@ -416,6 +491,53 @@ class RecoveryFlowTest(unittest.TestCase):
         self.assertFalse(
             (staged / "openswath_dia" / "openms" / f"openswath_dia-{BENCH_ID}.json").exists()
         )
+
+    def test_new_format_run_commits_results_and_manifests_atomically(self) -> None:
+        self.provenance_mode = "both"
+        git(self.repo, "switch", "-q", "benchmark-results")
+        self.assertEqual(rnr.main(self._args("--apply", run_id=NEW_BENCH_ID)), 0)
+        expected = (
+            f"openms/smoke-{NEW_BENCH_ID}.json",
+            f"openswath_dia/openms/openswath_dia-{NEW_BENCH_ID}.json",
+            f"provenance/smoke/{NEW_BENCH_ID}.json",
+            f"provenance/openswath_dia/{NEW_BENCH_ID}.json",
+        )
+        for rel in expected:
+            self.assertTrue((self.repo / rel).is_file(), rel)
+        committed = {
+            line
+            for line in git(self.repo, "show", "--format=", "--name-only", "HEAD").splitlines()
+            if line
+        }
+        self.assertEqual(committed, set(expected))
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn(f"Imported benchmark run {NEW_BENCH_ID}", body)
+        self.assertNotIn("failed to persist", body)
+        self.assertIn("contents unmodified", body)
+
+    def test_rejects_truncated_manifest_before_staging(self) -> None:
+        self.provenance_mode = "truncated"
+        self._assert_pair_rejected()
+
+    def test_rejects_different_package_in_both_manifests(self) -> None:
+        self.provenance_mode = "both"
+        self.package_overrides["smoke"] = self.package_overrides["openswath_dia"] = dict(
+            _DEFAULT_PACKAGE, sha256="1" * 64
+        )
+        self._assert_pair_rejected()
+
+    def test_rejects_single_missing_provenance_manifest(self) -> None:
+        self.provenance_mode = "smoke-only"
+        self._assert_pair_rejected()
+
+    def test_rejects_mismatched_provenance(self) -> None:
+        self.provenance_mode = "mismatch"
+        self._assert_pair_rejected()
+
+    def test_unrecognized_run_cannot_use_legacy_two_file_contract(self) -> None:
+        self.assertEqual(rnr.main(self._args(run_id=NEW_BENCH_ID)), 1)
+        staged = self.staging / "validated"
+        self.assertFalse((staged / "openms" / f"smoke-{NEW_BENCH_ID}.json").exists())
 
     def test_rejects_mismatched_package_pair(self) -> None:
         self.package_overrides["openswath_dia"] = dict(_DEFAULT_PACKAGE, sha256="1" * 64)
@@ -463,6 +585,9 @@ class RecoveryFlowTest(unittest.TestCase):
         self.assertEqual(git(self.repo, "rev-list", "--count", "HEAD").strip(), "2")
         subject = git(self.repo, "log", "-1", "--format=%s").strip()
         self.assertIn(f"benchmark run {BENCH_ID}", subject)
+        body = git(self.repo, "log", "-1", "--format=%b")
+        self.assertIn(f"Nightly run #{rnr.NIGHTLY_BY_BENCH[BENCH_ID]} failed to persist", body)
+        self.assertIn("contents unmodified", body)
 
     def test_apply_requires_the_data_branch_checked_out(self) -> None:
         self.assertEqual(rnr.main(self._args("--apply")), 2)
@@ -610,6 +735,12 @@ class RecoveryFlowTest(unittest.TestCase):
 
 
 class CliValidationTest(unittest.TestCase):
+    def test_all_built_in_runs_use_the_legacy_contract(self) -> None:
+        self.assertEqual(
+            set(rnr.NIGHTLY_BY_BENCH),
+            set(rnr.LEGACY_RUNS_WITHOUT_PROVENANCE),
+        )
+
     def test_valid_nightly_values_parse(self) -> None:
         self.assertEqual(rnr.parse_nightly("37, 38"), {37, 38})
 
@@ -637,6 +768,17 @@ class CliValidationTest(unittest.TestCase):
         self.assertIn("nope", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
         git_call.assert_not_called()
+
+    def test_invalid_run_ids_are_usage_errors(self) -> None:
+        for value in ("abc", "0", "-1", "1.5", "1,,2", "9" * 19, ""):
+            with self.subTest(value=value):
+                stderr = io.StringIO()
+                with mock.patch.object(rnr, "git") as git_call:
+                    with contextlib.redirect_stderr(stderr):
+                        result = rnr.main(["--runs", value])
+                self.assertEqual(result, 2)
+                self.assertIn("invalid --runs", stderr.getvalue())
+                git_call.assert_not_called()
 
     def test_duplicate_run_ids_fail_before_artifact_discovery(self) -> None:
         stderr = io.StringIO()

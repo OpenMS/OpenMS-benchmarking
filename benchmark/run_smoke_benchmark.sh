@@ -18,6 +18,7 @@
 #
 # Results (RESULTS_DIR/):
 #   smoke.json     machine-readable metrics (also uploaded as a CI artifact)
+#   provenance-smoke.json  versioned run provenance manifest
 #   summary.txt    human-readable summary
 #   stages.tsv     raw per-stage metrics
 #   logs/          full stdout/stderr of every stage
@@ -41,6 +42,22 @@ fi
 
 rm -rf "${RESULTS_DIR}"
 mkdir -p "${RESULTS_DIR}/logs"
+
+PROVENANCE_ARGS=(
+  --dataset-id "openms-cometadapter-3-smoke"
+  --dataset-file "spectra=${FIXTURES_DIR}/smoke_input.mzML"
+  --dataset-file "database=${FIXTURES_DIR}/smoke_input.fasta"
+  --parameter "use_ms2rescore=${USE_MS2RESCORE}"
+  --parameter "runtime_source=${PROVENANCE_RUNTIME_SOURCE:-}"
+  --parameter "package_filename=${PROVENANCE_PACKAGE_FILENAME:-}"
+  --parameter "package_sha256=${PROVENANCE_PACKAGE_SHA256:-}"
+  --parameter "package_archive_dir=${PROVENANCE_PACKAGE_ARCHIVE_DIR:-}"
+  --parameter "package_date=${PROVENANCE_PACKAGE_DATE:-}"
+)
+# shellcheck source=benchmark/provenance.sh
+source "${SCRIPT_DIR}/provenance.sh"
+provenance_enable "${RESULTS_DIR}/provenance-smoke.json" "smoke" \
+  "${SCRIPT_DIR}/definitions/smoke.json"
 
 # --- helpers -----------------------------------------------------------------
 

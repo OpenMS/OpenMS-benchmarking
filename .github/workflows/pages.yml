@@ -112,7 +112,8 @@ jobs:
           fi
 
           rm -rf "$OUT_DIR"
-          mkdir -p "$OUT_DIR/openms" "$OUT_DIR/openswath_dia/openms" "$OUT_DIR/tools"
+          mkdir -p "$OUT_DIR/openms" "$OUT_DIR/openswath_dia/openms" \
+            "$OUT_DIR/provenance" "$OUT_DIR/tools"
 
           history_total=0
           generated_total=0
@@ -181,6 +182,11 @@ jobs:
             copy_family "$family" "$generated_dir"
           done
 
+          # Provenance lives outside the report result layouts so the renderer
+          # cannot mistake a manifest for a normalized benchmark result.
+          copy_family "provenance" "$HISTORY_DIR/provenance"
+          copy_family "provenance" "$DATA_DIR/provenance"
+
           cp -a "$HISTORY_DIR/tools/." "$OUT_DIR/tools/"
 
           smoke="$(find "$OUT_DIR/openms" -maxdepth 1 -name 'smoke-*.json' | wc -l | tr -d ' ')"
@@ -190,6 +196,7 @@ jobs:
             exit 1
           fi
           echo "assembled $smoke smoke run(s), $openswath openswath run(s), $(find "$OUT_DIR/tools" -name '*.json' | wc -l | tr -d ' ') tool reference(s)"
+          echo "preserved $(find "$OUT_DIR/provenance" -name '*.json' | wc -l | tr -d ' ') provenance manifest(s)"
           echo "sources: main history=$history_total file(s), benchmark-results=$generated_total file(s), identical duplicate(s) collapsed=$duplicates_identical"
 
       - name: Generate site (pinned reference view + optional latest view)

@@ -35,6 +35,7 @@
 # Results (RESULTS_DIR/):
 #   prose.json       machine-readable metrics (per-arm headline counts +
 #                    per-stage wall/cpu/peak-RSS under /usr/bin/time -v)
+#   provenance-prose_peptdeep.json  versioned run provenance manifest
 #   summary.txt      human-readable log
 #   stages.tsv       raw per-stage metrics
 #   logs/            full stdout/stderr of every stage
@@ -87,6 +88,24 @@ fi
 
 rm -rf "${RESULTS_DIR}"
 mkdir -p "${RESULTS_DIR}/logs"
+
+PROVENANCE_ARGS=(
+  --dataset-id "${PROVENANCE_DATASET_ID:-}"
+  --dataset-revision "${PROVENANCE_DATASET_REVISION:-}"
+  --dataset-file "spectra=${PROSE_INPUT}"
+  --dataset-file "database=${PROSE_FASTA}"
+  --parameter "entrapment_prefix=${PROSE_ENTRAPMENT_PREFIX}"
+  --parameter "peptdeep_ms2_model=${PEPTDEEP_MS2_MODEL}"
+  --parameter "peptdeep_rt_model=${PEPTDEEP_RT_MODEL}"
+  --parameter "peptdeep_instrument=${PEPTDEEP_INSTRUMENT}"
+  --parameter "threads=${PROSE_THREADS}"
+  --parameter "extra_search_args=${PROSE_EXTRA_SEARCH_ARGS:-}"
+  --parameter "runtime_source=${PROVENANCE_RUNTIME_SOURCE:-}"
+)
+# shellcheck source=benchmark/provenance.sh
+source "${SCRIPT_DIR}/provenance.sh"
+provenance_enable "${RESULTS_DIR}/provenance-prose_peptdeep.json" "prose_peptdeep" \
+  "${SCRIPT_DIR}/definitions/prose_peptdeep.json"
 
 # --- helpers (same conventions as run_openswath_benchmark.sh) -----------------
 
