@@ -66,11 +66,11 @@ test_case() {
   local expect_stdout="${3:-}"
   shift 3
   total=$((total + 1))
-  local stderr_log stdout_log rc stdout
+  local stderr_log stdout_log rc
   stderr_log="$(mktemp)"
   stdout_log="$(mktemp)"
   set +e
-  stdout="$("$@" >"$stdout_log" 2>"$stderr_log")"
+  "$@" >"$stdout_log" 2>"$stderr_log"
   rc=$?
   set -e
   if [[ "$rc" -ne "$expect_rc" ]]; then

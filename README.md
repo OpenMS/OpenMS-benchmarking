@@ -379,12 +379,12 @@ python -m pip install --disable-pip-version-check "PyYAML==6.0.3"
 ```
 
 Keep `jq` on your `PATH` for `tests/test_id_validation.sh` and
-`tests/test_dispatch_step.sh`.
+`tests/test_dispatch_step.sh`, and `shellcheck` for the shell script checks.
 
-Run the workflow's `run:` blocks in order: shell syntax checks, benchmark
-definition validation, the test-list coverage guard, all Python suites, and
-all shell contract tests. The workflow lists the exact commands and files;
-running only the report tests does not reproduce the PR checks.
+Run the workflow's `run:` blocks in order: shell syntax checks, shellcheck,
+benchmark definition validation, the test-list coverage guard, all Python
+suites, and all shell contract tests. The workflow lists the exact commands and
+files; running only the report tests does not reproduce the PR checks.
 
 Repository structure
 --------

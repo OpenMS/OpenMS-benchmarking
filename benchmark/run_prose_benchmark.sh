@@ -211,6 +211,7 @@ log "versions recorded in meta.txt"
 # Shared search configuration. Both arms get the exact same arguments apart
 # from the four peptdeep:* flags; search-parameter tuning is the caller's job
 # (via PROSE_EXTRA_SEARCH_ARGS) and applies to both arms identically.
+# shellcheck disable=SC2206 # PROSE_EXTRA_SEARCH_ARGS is split into words by design
 COMMON_ARGS=(
   -in "${PROSE_INPUT}"
   -database "${PROSE_FASTA}"

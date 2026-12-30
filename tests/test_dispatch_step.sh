@@ -127,7 +127,7 @@ run_case() {
     # and this harness sets a restrictive IFS of its own at the top.
     IFS=$' \t\n'
     set +e
-    # shellcheck disable=SC1091
+    # shellcheck disable=SC1090
     source "$STEP_UNDER_TEST"
     set -e
   ) >"$TMP/out.$fixture" 2>"$TMP/err.$fixture" || rc=$?
