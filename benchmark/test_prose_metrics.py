@@ -349,6 +349,102 @@ def test_normalize_prose_peptdeep():
     print("PASS: normalization into v2 (arm-qualified metrics, generic discovery)")
 
 
+def test_normalize_prose_peptdeep_recomputes_verdict():
+    """Only a raw pass plus passing required stages normalizes to pass."""
+    sys.path.insert(0, os.path.join(HERE, "report"))
+    import report_generate as rg
+
+    def stage(name, status, required=True):
+        return {"name": name, "required": required,
+                "exit_code": 0 if status == "pass" else 1,
+                "wall_time_s": 1.0, "cpu_time_s": 1.0, "peak_rss_kb": 100,
+                "status": status,
+                "reason": "" if status == "pass" else "stage failed"}
+
+    def tsv_row(name, status, required="true"):
+        return "\t".join([name, required, "0" if status == "pass" else "1",
+                          "1.0", "1.0", "100", status, ""])
+
+    arm = {"target_psms_at_1pct_fdr": 1, "target_peptides_at_1pct_fdr": 1,
+           "entrapment_psms_at_1pct_fdr": 0,
+           "entrapment_peptides_at_1pct_fdr": 0,
+           "wall_time_s": 1.0, "peak_rss_mb": 1.0,
+           "peptdeep_features_missing": []}
+    passing_stages = [stage("prose_baseline", "pass"),
+                      stage("prose_peptdeep", "pass")]
+
+    def json_case(verdict, stages, arms, expected, omit_verdict=False):
+        return {"json": {"schema": "openms-benchmarking/report/v2",
+                          "benchmark": "prose_peptdeep",
+                          "openms_sha": "deadbeef", "stages": stages,
+                          "arms": arms},
+                "verdict": verdict, "omit_verdict": omit_verdict,
+                "expected": expected}
+
+    cases = {
+        # A raw pass must not hide a failed required stage.
+        "raw_pass_failed_required_stage": json_case(
+            "pass", [stage("prose_baseline", "fail"),
+                     stage("prose_peptdeep", "pass")],
+            {"baseline": dict(arm), "peptdeep": dict(arm)}, "fail"),
+        "raw_pass_no_stages": json_case("pass", [], {}, "fail"),
+        "raw_pass_all_required_pass": json_case(
+            "pass", passing_stages,
+            {"baseline": dict(arm), "peptdeep": dict(arm)}, "pass"),
+        # A raw runner fail must survive passing stages: the runner also
+        # checks correctness that the stages cannot see.
+        "raw_fail_all_required_pass": json_case(
+            "fail", passing_stages,
+            {"baseline": dict(arm),
+             "peptdeep": dict(arm, peptdeep_features_missing=["some_feature"])},
+            "fail"),
+        # A report without a verdict field cannot be turned into a pass by
+        # stage statuses alone.
+        "json_missing_verdict": json_case(
+            None, passing_stages,
+            {"baseline": dict(arm), "peptdeep": dict(arm)}, "unknown",
+            omit_verdict=True),
+        # Same rule for the documented stages.tsv-only fallback (no
+        # prose.json at all).
+        "stages_only_fallback": {
+            "json": None,
+            "stages_tsv": [tsv_row("prose_baseline", "pass"),
+                           tsv_row("prose_peptdeep", "pass")],
+            "expected": "unknown",
+        },
+    }
+
+    for name, case in cases.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            results = os.path.join(tmp, "results")
+            os.makedirs(results)
+            if case["json"] is None:
+                with open(os.path.join(results, "stages.tsv"), "w") as fh:
+                    fh.write("\n".join(case["stages_tsv"]) + "\n")
+            else:
+                raw = dict(case["json"])
+                if not case.get("omit_verdict"):
+                    raw["verdict"] = case["verdict"]
+                with open(os.path.join(results, "prose.json"), "w") as fh:
+                    json.dump(raw, fh)
+
+            class Args:
+                run_id = "456"
+                cache = "none"
+                run_at = ""
+                dataset = ""
+                results_dir = results
+                out = None
+
+            rg.normalize_prose_peptdeep(Args())
+            with open(os.path.join(results, "prose_peptdeep", "openms",
+                                   "prose_peptdeep-456.json")) as fh:
+                norm = json.load(fh)
+            assert norm["metrics"].get("verdict") == case["expected"], \
+                (name, norm["metrics"].get("verdict"))
+    print("PASS: only a raw pass plus passing required stages normalizes to pass")
+
+
 def main():
     test_qvalue_filtering()
     test_target_vs_entrapment_classification()
@@ -357,6 +453,7 @@ def main():
     test_missing_peptdeep_features_fail()
     test_runner_verdict_fails_on_missing_features()
     test_normalize_prose_peptdeep()
+    test_normalize_prose_peptdeep_recomputes_verdict()
     print("\nAll prose_metrics tests passed.")
 
 
