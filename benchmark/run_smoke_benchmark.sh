@@ -73,6 +73,10 @@ record_stage() {
 run_stage() {
   local name="$1" required="$2"
   shift 2
+  if (( required_failed )); then
+    log "  [NOT RUN] ${name} - earlier required stage failed"
+    return 0
+  fi
   local logfile="${RESULTS_DIR}/logs/${name}.log"
   local wall_s cpu_s peak_kb rc time_out
 
@@ -118,7 +122,8 @@ run_stage() {
     reason="required stage failed (see logs/${name}.log)"
     record_stage "${name}" "${required}" "${rc}" "${wall_s}" "${cpu_s}" "${peak_kb}" "${status}" "${reason}"
     log "  [FAIL] ${name} (exit ${rc}) - required stage failed, see logs/${name}.log"
-    exit 1
+    required_failed=1
+    return 0
   else
     status="skipped"
     reason="optional stage failed (exit ${rc}); fixture too small for this stage"
@@ -177,6 +182,7 @@ log "versions recorded in meta.txt"
 
 # --- stages ------------------------------------------------------------------
 
+required_failed=0
 : > "${RESULTS_DIR}/stages.tsv"
 
 run_stage "decoy_database" true \
@@ -284,4 +290,8 @@ if [[ -n "${skipped_note}" ]]; then
   log "Optional stages skipped (fixture too small, expected in smoke mode): ${skipped_note}"
 fi
 log "Machine-readable results: ${RESULTS_DIR}/smoke.json"
+if [[ "${verdict}" == "fail" ]]; then
+  log "Done with failures - see logs/ and smoke.json."
+  exit 1
+fi
 log "Done."

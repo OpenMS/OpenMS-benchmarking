@@ -109,7 +109,7 @@ run_stage() {
     reason="required stage failed (see logs/${name}.log)"
     record_stage "${name}" "${required}" "${rc}" "${wall_s}" "${cpu_s}" "${peak_kb}" "${status}" "${reason}"
     log "  [FAIL] ${name} (exit ${rc}) - required stage failed, see logs/${name}.log"
-    exit 1
+    return 0
   else
     status="skipped"
     reason="optional stage failed (exit ${rc})"
@@ -212,12 +212,15 @@ with open(os.path.join(results_dir, "stages.tsv"), encoding="utf-8") as fh:
             "reason": reason,
         })
 
+# Failed commands can leave partial files; do not parse their output.
+required_ok = all(s["status"] == "pass" for s in stages if s["required"])
+
 # Parse featureXML to extract correctness metrics
 feature_count = 0
 overall_qualities = []
 intensities = []
 featurexml_path = os.path.join(results_dir, "output.featureXML")
-if os.path.exists(featurexml_path):
+if required_ok and os.path.exists(featurexml_path):
     tree = ET.parse(featurexml_path)
     root = tree.getroot()
     # Count top-level features
@@ -242,7 +245,7 @@ if os.path.exists(featurexml_path):
 # Parse QC JSON
 qc_metrics = {}
 qc_path = os.path.join(results_dir, "output.json")
-if os.path.exists(qc_path):
+if required_ok and os.path.exists(qc_path):
     with open(qc_path, encoding="utf-8") as fh:
         qc_metrics = json.load(fh)
 
@@ -260,10 +263,11 @@ if os.path.exists(qc_path):
 traml_path = os.path.join(os.environ["FIXTURES_DIR"], "OpenSwathWorkflow_1_input.TraML")
 library_counts = {}
 library_error = ""
-try:
-    library_counts = om.count_identifications(om.parse_traml(traml_path), featurexml_path)
-except om.OpenSwathMetricsError as exc:
-    library_error = str(exc)
+if required_ok:
+    try:
+        library_counts = om.count_identifications(om.parse_traml(traml_path), featurexml_path)
+    except om.OpenSwathMetricsError as exc:
+        library_error = str(exc)
 
 # Fail closed on the QUALITY of the join, not just on its absence: a positional
 # or mixed assignment (assignment_evidence != "anchor") has no canonical
@@ -272,7 +276,7 @@ except om.OpenSwathMetricsError as exc:
 # already raises for that case; this guard keeps the invariant even if the call
 # above is ever relaxed, so the JSON verdict cannot disagree with the policy.
 evidence = library_counts.get("assignment_evidence")
-if not library_error and evidence not in ("anchor", "none"):
+if required_ok and not library_error and evidence not in ("anchor", "none"):
     library_error = (
         "library assignment is unvalidated (assignment_evidence=%r); "
         "positional or mixed joins cannot pass the benchmark" % (evidence,))
@@ -285,13 +289,12 @@ if not library_error and evidence not in ("anchor", "none"):
 EXPECTED_FEATURES = 6
 features_match = feature_count == EXPECTED_FEATURES
 feature_count_error = ""
-if not features_match:
+if required_ok and not features_match:
     feature_count_error = (
         "featureXML contains %d top-level feature(s), but the reference run is "
         "expected to produce %d; the output is incomplete"
         % (feature_count, EXPECTED_FEATURES))
 
-required_ok = all(s["status"] == "pass" for s in stages if s["required"])
 verdict = ("pass" if required_ok and not library_error
            and not feature_count_error else "fail")
 
@@ -310,6 +313,8 @@ if library_error:
     correctness["library_error"] = library_error
 if feature_count_error:
     correctness["feature_count_error"] = feature_count_error
+if not required_ok:
+    correctness = {"stage_error": "Required stage failed; correctness was not evaluated."}
 
 report = {
     "schema": "openms-benchmarking/report/v1",
@@ -344,8 +349,12 @@ PY
 if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8"))["verdict"] == "pass" else 1)' "${RESULTS_DIR}/openswath.json" 2>/dev/null; then
   : # openswath.json verdict already combines stage + library-join outcomes
 else
+  if [[ "${verdict}" == "fail" ]]; then
+    log "required stage failed - correctness was not evaluated"
+  else
+    log "benchmark correctness validation failed - see library_error / feature_count_error in openswath.json"
+  fi
   verdict="fail"
-  log "benchmark correctness validation failed - see library_error / feature_count_error in openswath.json"
   if ! report_openswath_failure; then
     log "  (openswath diagnostics unavailable - see openswath.json)"
   fi

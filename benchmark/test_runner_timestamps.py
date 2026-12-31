@@ -192,6 +192,123 @@ def test_runners_survive_non_utf8_tool_version_bytes():
         assert payload["tool_versions"]["comet_version"] == "tool\ufffdv1"
 
 
+def test_stage_failures_preserve_json():
+    # Real shell entry points with controlled stand-ins for expensive binaries.
+    # Failed tools may leave corrupt partial scientific outputs.
+    stub = """#!/usr/bin/env bash
+if [[ "$1" == "-help" ]]; then
+  echo "Version: test-stub"
+  exit 0
+fi
+name="$(basename "$0")"
+if [[ "$name" == "ProSE" ]]; then
+  name=prose_baseline
+  for arg in "$@"; do
+    [[ "$arg" != "-Search:peptdeep:enable" ]] || name=prose_peptdeep
+  done
+fi
+echo "$name" >> "$STUB_TRACE"
+if [[ "$name" == "$FAIL_STAGE" ]]; then
+  while [[ $# -gt 1 ]]; do
+    case "$1" in
+      -out_features|-out_qc|-out_idxml) echo "partial" > "$2" ;;
+    esac
+    shift
+  done
+  exit 7
+fi
+if [[ "$name" == "prose_baseline" ]]; then
+  while [[ $# -gt 1 ]]; do
+    if [[ "$1" == "-out_idxml" ]]; then printf '<IdXML />' > "$2"; fi
+    shift
+  done
+fi
+exit 0
+"""
+    cases = (
+        ("smoke", "smoke.json", "DecoyDatabase", ["DecoyDatabase"], "decoy_database"),
+        ("smoke", "smoke.json", "CometAdapter", ["DecoyDatabase", "CometAdapter"], "comet"),
+        ("smoke", "smoke.json", "PercolatorAdapter",
+         ["DecoyDatabase", "CometAdapter", "PercolatorAdapter"], "percolator"),
+        ("openswath", "openswath.json", "OpenSwathWorkflow", ["OpenSwathWorkflow"],
+         "openswath_workflow"),
+        ("prose", "prose.json", "prose_baseline", ["prose_baseline"], "prose_baseline"),
+        ("prose", "prose.json", "prose_peptdeep", ["prose_baseline", "prose_peptdeep"],
+         "prose_peptdeep"),
+    )
+    failures = []
+    for runner, filename, failed, trace, stage in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binaries = root / "bin"
+            binaries.mkdir()
+            for name in ("CometAdapter", "DecoyDatabase", "FileConverter",
+                         "PercolatorAdapter", "OpenSwathWorkflow", "ProSE"):
+                path = binaries / name
+                path.write_text(stub, encoding="utf-8")
+                path.chmod(0o755)
+            engines = root / "engines"
+            engines.mkdir()
+            for name in ("comet", "percolator"):
+                path = engines / name
+                path.write_text("#!/usr/bin/env bash\necho stub\n", encoding="utf-8")
+                path.chmod(0o755)
+            for name in ("input.mzML", "database.fasta"):
+                (root / name).touch()
+            results = root / "results"
+            trace_file = root / "trace"
+            env = {
+                **os.environ, "LC_ALL": "C", "OPENMS_BIN": str(binaries),
+                "ENGINES_DIR": str(engines), "RESULTS_DIR": str(results),
+                "PROSE_INPUT": str(root / "input.mzML"),
+                "PROSE_FASTA": str(root / "database.fasta"),
+                "PROSE_EXE": str(binaries / "ProSE"),
+                "PERCOLATOR_EXE": str(engines / "percolator"),
+                "FAIL_STAGE": failed, "STUB_TRACE": str(trace_file),
+            }
+            result = subprocess.run(
+                ["bash", str(ROOT / f"run_{runner}_benchmark.sh")],
+                capture_output=True, text=True, env=env, timeout=30,
+            )
+            optional = stage == "percolator"
+            verdict = "pass" if optional else "fail"
+            try:
+                assert result.returncode == (0 if optional else 1), (
+                    runner, result.returncode, result.stderr
+                )
+                assert trace_file.read_text().splitlines() == trace, (runner, failed)
+                assert (results / filename).is_file(), (runner, failed, "missing JSON")
+                report = json.loads((results / filename).read_text())
+                assert report["verdict"] == verdict, report
+                recorded = next(s for s in report["stages"] if s["name"] == stage)
+                assert recorded["status"] == ("skipped" if optional else "fail"), recorded
+                assert recorded["exit_code"] == 7, recorded
+                assert f"Verdict: {verdict}" in (results / "summary.txt").read_text()
+                normalized = root / "normalized.json"
+                cmd = [sys.executable, str(ROOT / "report/report_generate.py"), "normalize"]
+                if runner == "prose":
+                    cmd += ["prose-peptdeep", "--results-dir", str(results)]
+                else:
+                    cmd += [runner, str(results / filename), "--build-time", "1",
+                            "--artifact-bytes", "1"]
+                cmd += ["--run-id", "stub-run", "--out", str(normalized)]
+                normalization = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+                assert normalization.returncode == 0, normalization.stderr
+                assert json.loads(normalized.read_text())["metrics"]["verdict"] == verdict
+                if runner == "openswath":
+                    assert "actual_features" not in report["correctness"]
+                    assert "stage openswath_workflow: status=fail" in result.stdout
+                elif runner == "prose":
+                    arm = stage.removeprefix("prose_")
+                    assert "error" in report["arms"][arm]
+                    assert "target_psms_at_1pct_fdr" not in report["arms"][arm]
+                    if arm == "baseline":
+                        assert "error" in report["arms"]["peptdeep"]
+            except AssertionError as exc:
+                failures.append(str(exc))
+    assert not failures, failures
+
+
 if __name__ == "__main__":
     test_runners_use_timezone_aware_utc()
     test_timestamp_format_is_unchanged()
@@ -199,4 +316,5 @@ if __name__ == "__main__":
     test_openswath_runner_json_utf8_and_lf()
     test_prose_runner_json_utf8_and_lf()
     test_runners_survive_non_utf8_tool_version_bytes()
-    print("6 tests passed")
+    test_stage_failures_preserve_json()
+    print("7 tests passed")

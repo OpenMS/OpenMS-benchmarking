@@ -114,6 +114,10 @@ record_stage() {
 run_stage() {
   local name="$1" required="$2"
   shift 2
+  if (( required_failed )); then
+    log "  [NOT RUN] ${name} - earlier required stage failed"
+    return 0
+  fi
   local logfile="${RESULTS_DIR}/logs/${name}.log"
   local wall_s cpu_s peak_kb rc time_out
 
@@ -159,7 +163,8 @@ run_stage() {
     reason="required stage failed (see logs/${name}.log)"
     record_stage "${name}" "${required}" "${rc}" "${wall_s}" "${cpu_s}" "${peak_kb}" "${status}" "${reason}"
     log "  [FAIL] ${name} (exit ${rc}) - required stage failed, see logs/${name}.log"
-    exit 1
+    required_failed=1
+    return 0
   else
     status="skipped"
     reason="optional stage failed (exit ${rc})"
@@ -206,6 +211,7 @@ log "versions recorded in meta.txt"
 
 # --- stages ------------------------------------------------------------------
 
+required_failed=0
 : > "${RESULTS_DIR}/stages.tsv"
 
 # Shared search configuration. Both arms get the exact same arguments apart
@@ -306,13 +312,19 @@ for name, idxml, stage in (
     ("peptdeep", "peptdeep.idXML", "prose_peptdeep"),
 ):
     path = os.path.join(results_dir, idxml)
-    counts = arm_metrics(name, path)
-    st = next(s for s in stages if s["name"] == stage)
+    st = next((s for s in stages if s["name"] == stage), None)
+    if st is None:
+        arms[name] = {"error": "Not run because an earlier required stage failed."}
+        continue
+    if st["status"] == "pass":
+        counts = arm_metrics(name, path)
+    else:
+        counts = {"error": st["reason"]}
     counts["wall_time_s"] = st["wall_time_s"]
     counts["peak_rss_mb"] = round(st["peak_rss_kb"] / 1024.0, 1)
     # Guard: the peptdeep arm must really have run PeptDeep. A build without
     # ONNX would otherwise silently produce a baseline-equivalent result.
-    if name == "peptdeep":
+    if name == "peptdeep" and st["status"] == "pass":
         missing = pm.check_peptdeep_features(path)
         counts["peptdeep_features_missing"] = missing
     arms[name] = counts
