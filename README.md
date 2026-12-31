@@ -386,6 +386,12 @@ definition validation, the test-list coverage guard, all Python suites, and
 all shell contract tests. The workflow lists the exact commands and files;
 running only the report tests does not reproduce the PR checks.
 
+Every remote action in `.github/workflows/` is pinned to a full commit SHA
+with the release in a trailing comment, for example
+`actions/checkout@<40-hex-sha> # v6.1.0`. `tests/test_workflow_action_pins.py`
+fails on an unpinned `uses:` line, and Dependabot
+(`.github/dependabot.yml`) opens weekly PRs that update the pins.
+
 Repository structure
 --------
 

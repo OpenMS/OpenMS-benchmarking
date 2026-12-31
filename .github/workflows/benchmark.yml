@@ -61,7 +61,7 @@ jobs:
       vcpkg_cache_restored: ${{ steps.vcpkg-cache.outputs.cache-hit != '' && steps.vcpkg-cache.outputs.cache-hit == 'true' }}
     steps:
       - name: Checkout OpenMS at pinned SHA
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: OpenMS/OpenMS
           ref: ${{ inputs.openms_sha }}
@@ -135,7 +135,7 @@ jobs:
       # SHAs still hit most entries because ccache keys on file content, not
       # on the commit. This is what maintainer @jpfeuffer suggested.
       - name: Restore compiler cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .ccache
           key: openms-ccache-${{ runner.os }}-${{ runner.arch }}-${{ steps.sha.outputs.sha }}
@@ -167,7 +167,7 @@ jobs:
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
         if: steps.depmodel.outputs.model == 'vcpkg'
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .vcpkg-cache
           key: openms-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
@@ -221,7 +221,7 @@ jobs:
 
       - name: Bootstrap vcpkg
         if: steps.depmodel.outputs.model == 'vcpkg'
-        uses: lukka/run-vcpkg@v11
+        uses: lukka/run-vcpkg@c44e6faf1a63061f4191a7cca2814d3873963165 # v11.7
         with:
           doNotCache: true
 
@@ -270,7 +270,7 @@ jobs:
       # paths exist on the runner, so without them the smoke job gets exit
       # 127 / "Cannot find shared data" on every tool.
       - name: Upload OpenMS binaries and search engines
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openms-bin-${{ steps.sha.outputs.sha }}
           path: |
@@ -318,7 +318,7 @@ jobs:
       openms_version: ${{ steps.provenance.outputs.pkg_version }}
     steps:
       - name: Checkout benchmarking repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Same archive-dir resolution as the nightly probe: explicit date or
       # newest available; the resolved dir is recorded so every run is
@@ -503,7 +503,7 @@ jobs:
       USE_MS2RESCORE: ${{ inputs.use_ms2rescore && 'true' || 'false' }}
     steps:
       - name: Checkout benchmarking repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Package mode only: fetch, verify, and extract the .deb on THIS runner
       # (the provider job's prefix lives on a different runner; only metadata
@@ -542,7 +542,7 @@ jobs:
 
       - name: Download OpenMS binaries
         if: ${{ inputs.runtime_source != 'package' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: openms-bin-${{ needs.build-openms.outputs.openms_sha }}
           path: openms
@@ -638,7 +638,7 @@ jobs:
             --results-dir results
 
       - name: Upload benchmark results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-results-${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
           path: results
@@ -650,7 +650,7 @@ jobs:
       # early exit before results/ exists cannot mask the original failure.
       - name: Upload smoke diagnostics on failure
         if: ${{ failure() && !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-smoke-diagnostics-${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
           path: |
@@ -671,7 +671,7 @@ jobs:
     if: ${{ !cancelled() && needs.build-openms.result != 'failure' && needs.package-runtime.result != 'failure' && (needs.build-openms.result == 'success' || needs.package-runtime.result == 'success') }}
     steps:
       - name: Checkout benchmarking repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Package mode only: fetch, verify, and extract the .deb on THIS runner
       # (same procedure as the smoke job's package step). Source mode skips
@@ -704,7 +704,7 @@ jobs:
 
       - name: Download OpenMS binaries
         if: ${{ inputs.runtime_source != 'package' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: openms-bin-${{ needs.build-openms.outputs.openms_sha }}
           path: openms
@@ -789,7 +789,7 @@ jobs:
             --results-dir results-openswath
 
       - name: Upload OpenSwath benchmark results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-openswath-${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
           path: results-openswath
@@ -806,7 +806,7 @@ jobs:
       # output.featureXML at ~36 KB / ~82 KB).
       - name: Upload OpenSwath diagnostics on failure
         if: ${{ failure() && !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-openswath-diagnostics-${{ inputs.runtime_source == 'package' && needs.package-runtime.outputs.openms_sha || needs.build-openms.outputs.openms_sha }}
           path: |
@@ -849,7 +849,7 @@ jobs:
       openms_sha: ${{ steps.sha.outputs.sha }}
     steps:
       - name: Checkout OpenMS at pinned SHA
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: OpenMS/OpenMS
           ref: ${{ inputs.openms_sha }}
@@ -938,7 +938,7 @@ jobs:
       # non-ONNX build flavor. CCACHE_BASEDIR keeps paths comparable across
       # checkouts.
       - name: Restore compiler cache (ONNX flavor)
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .ccache
           key: openms-onnx-ccache-${{ runner.os }}-${{ runner.arch }}-${{ steps.sha.outputs.sha }}
@@ -962,7 +962,7 @@ jobs:
       - name: Restore vcpkg binary cache (ONNX flavor)
         id: vcpkg-cache
         if: steps.depmodel.outputs.model == 'vcpkg'
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .vcpkg-cache
           key: openms-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
@@ -1011,7 +1011,7 @@ jobs:
 
       - name: Bootstrap vcpkg
         if: steps.depmodel.outputs.model == 'vcpkg'
-        uses: lukka/run-vcpkg@v11
+        uses: lukka/run-vcpkg@c44e6faf1a63061f4191a7cca2814d3873963165 # v11.7
         with:
           doNotCache: true
 
@@ -1101,7 +1101,7 @@ jobs:
         run: cp -a "$RUNNER_TEMP/ort/lib/libonnxruntime.so"* build/lib/
 
       - name: Upload OpenMS ONNX binaries, models, engines
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openms-onnx-bin-${{ steps.sha.outputs.sha }}
           path: |
@@ -1124,7 +1124,7 @@ jobs:
     if: ${{ !cancelled() && needs.build-openms-onnx.result == 'success' }}
     steps:
       - name: Checkout benchmarking repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # The downloaded binaries need OpenMS' runtime libraries; install the
       # same non-GUI deps the build job uses. The deps script lives in the
@@ -1137,7 +1137,7 @@ jobs:
           bash deps-ubuntu.sh --skip-gui-deps
 
       - name: Download OpenMS ONNX binaries
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: openms-onnx-bin-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: openms
@@ -1151,7 +1151,7 @@ jobs:
       # three BSA mzML acquisitions. Generated inputs land in the git-ignored
       # benchmark/generated/prose/ and are never committed.
       - name: Checkout OpenMS sources (pinned, sparse)
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: OpenMS/OpenMS
           ref: ${{ needs.build-openms-onnx.outputs.openms_sha }}
@@ -1253,7 +1253,7 @@ jobs:
             --results-dir results-prose
 
       - name: Upload ProSE+PeptDeep benchmark results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-prose-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: results-prose
@@ -1264,7 +1264,7 @@ jobs:
       # (never on cancellation), tolerating missing paths on early aborts.
       - name: Upload ProSE+PeptDeep diagnostics on failure
         if: ${{ failure() && !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-prose-diagnostics-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: |
@@ -1300,7 +1300,7 @@ jobs:
     if: ${{ !cancelled() && needs.build-openms-onnx.result == 'success' }}
     steps:
       - name: Checkout benchmarking repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Install runtime dependencies
         shell: bash
@@ -1309,7 +1309,7 @@ jobs:
           bash deps-ubuntu.sh --skip-gui-deps
 
       - name: Download OpenMS ONNX binaries
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: openms-onnx-bin-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: openms
@@ -1323,7 +1323,7 @@ jobs:
       # two mzML runs are downloaded from archive.openms.de by the script
       # itself (pinned byte size + sha256, fail-closed on mismatch).
       - name: Checkout OpenMS sources (pinned, sparse)
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: OpenMS/OpenMS
           ref: ${{ needs.build-openms-onnx.outputs.openms_sha }}
@@ -1485,7 +1485,7 @@ jobs:
             --results-dir results-prose-pxd028735-B
 
       - name: Upload PXD028735 benchmark results (runs A and B)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-prose-pxd028735-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: |
@@ -1498,7 +1498,7 @@ jobs:
       # ignore prevents missing run B paths from causing a secondary failure.
       - name: Upload PXD028735 diagnostics on failure
         if: ${{ failure() && !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-prose-pxd028735-diagnostics-${{ needs.build-openms-onnx.outputs.openms_sha }}
           path: |
@@ -1559,7 +1559,7 @@ jobs:
     if: ${{ inputs.nightly_deb_probe }}
     steps:
       - name: Checkout benchmarking repo (for the Smoke runner)
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Created before anything can fail, so the if: always() artifact upload
       # always has a place to put diagnostics (probe logs, archive index,
@@ -1823,7 +1823,7 @@ jobs:
 
       - name: Upload probe artifact
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-deb-probe-${{ steps.package.outputs.pkg_date }}
           path: nightly-deb-probe-results
@@ -1863,13 +1863,13 @@ jobs:
           fi
 
       - name: Checkout benchmarking repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Artifact pattern is runtime-dependent: source mode keys artifacts by
       # the built SHA (pre-Stage-1 behavior, preserved exactly); package mode
       # keys by the package's embedded SHA, unknown at plan time.
       - name: Download benchmark result artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ${{ inputs.runtime_source == 'package' && 'benchmark-*' || format('benchmark-*-{0}', needs.build-openms.outputs.openms_sha) }}
           merge-multiple: true
@@ -1897,7 +1897,7 @@ jobs:
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
 
       - name: Upload report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-report-${{ steps.label.outputs.sha }}
           path: benchmark/reports/report.html

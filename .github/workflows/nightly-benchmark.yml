@@ -59,7 +59,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout benchmarking repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           # Workflow code always comes from main, independent of which ref
           # triggered this run.
@@ -241,7 +241,7 @@ jobs:
       - name: Checkout benchmark-results branch
         id: results
         continue-on-error: true
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: benchmark-results
           path: results-branch
