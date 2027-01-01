@@ -31,7 +31,7 @@ from report_generate import (
     _promote_v1, load_results, render, _identity, _run, _performance,
     _metrics, _verdict, _cache, _stages, _build, _software_version,
     _benchmark_name, _dataset, _run_id, _discover_shared_metrics,
-    _flat_compare, fmt_seconds, fmt_bytes, fmt_delta, pick_baseline,
+    _flat_compare, fmt_seconds, fmt_bytes, fmt_delta, fmt_delta_abs, pick_baseline,
     normalize_openswath, _sha_is_ancestor, _GH_COMPARE_CACHE, _GH_API_DISABLED,
     _runtime_source, _runtime_identity, render_cmd,
     build_history_series, _trend_series_section, _fmt_metric
@@ -1010,6 +1010,11 @@ def test_formatter_helpers():
     assert fmt_delta(0.0, 5.0, True) == "-5.0 (-100.0%)"
     assert fmt_delta(None, 5.0, True) == "—"
     assert fmt_delta(5.0, None, True) == "—"
+    assert fmt_delta_abs(3.0, 0.0) == "+3.0s"
+    assert fmt_delta_abs(0.0, 0.0) == "+0.0s"
+    assert fmt_delta_abs(1.0, 4.0) == "-3.0s"
+    assert fmt_delta_abs(None, 4.0) == "—"
+    assert fmt_delta_abs(1.0, None) == "—"
     print("  PASS: formatter helpers")
 
 
