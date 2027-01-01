@@ -1011,6 +1011,10 @@ def test_formatter_helpers():
     assert fmt_delta(None, 5.0, True) == "—"
     assert fmt_delta(5.0, None, True) == "—"
     assert fmt_delta_abs(3.0, 0.0) == "+3.0s"
+    assert fmt_delta_abs(0.0, 0.0) == "+0.0s"
+    assert fmt_delta_abs(1.0, 4.0) == "-3.0s"
+    assert fmt_delta_abs(None, 4.0) == "—"
+    assert fmt_delta_abs(1.0, None) == "—"
     print("  PASS: formatter helpers")
 
 

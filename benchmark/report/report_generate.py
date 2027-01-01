@@ -169,7 +169,7 @@ def fmt_delta(cur, prev, numeric):
 
 
 def fmt_delta_abs(cur, prev):
-    """Absolute delta for stage wall times: '+3.9s', not '+299.2%'."""
+    """Return the absolute wall-time delta, including when the baseline is zero."""
     if cur is None or prev is None:
         return "—"
     d = cur - prev
