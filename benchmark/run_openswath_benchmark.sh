@@ -188,7 +188,7 @@ import openswath_metrics as om
 
 # Read meta
 meta = {}
-with open(os.path.join(results_dir, "meta.txt")) as fh:
+with open(os.path.join(results_dir, "meta.txt"), encoding="utf-8", errors="replace") as fh:
     for line in fh:
         if "=" in line:
             k, _, v = line.partition("=")
@@ -196,7 +196,7 @@ with open(os.path.join(results_dir, "meta.txt")) as fh:
 
 # Read stages
 stages = []
-with open(os.path.join(results_dir, "stages.tsv")) as fh:
+with open(os.path.join(results_dir, "stages.tsv"), encoding="utf-8") as fh:
     for row in csv.reader(fh, delimiter="\t"):
         if not row:
             continue
@@ -243,7 +243,7 @@ if os.path.exists(featurexml_path):
 qc_metrics = {}
 qc_path = os.path.join(results_dir, "output.json")
 if os.path.exists(qc_path):
-    with open(qc_path) as fh:
+    with open(qc_path, encoding="utf-8") as fh:
         qc_metrics = json.load(fh)
 
 # Join the picked features against the TraML library to count the peptides,
@@ -329,8 +329,9 @@ report = {
     "tool_versions": {k: v for k, v in meta.items() if k.endswith("_version")},
 }
 
-with open(os.path.join(results_dir, "openswath.json"), "w") as fh:
+with open(os.path.join(results_dir, "openswath.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(report, fh, indent=2)
+    fh.write("\n")
 PY
 
 # --- summary -----------------------------------------------------------------
@@ -340,7 +341,7 @@ PY
 # Read that verdict back so summary.txt and the exit status cannot claim
 # success while the machine-readable result says fail (same pattern, and same
 # reason, as run_prose_benchmark.sh).
-if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["verdict"] == "pass" else 1)' "${RESULTS_DIR}/openswath.json" 2>/dev/null; then
+if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8"))["verdict"] == "pass" else 1)' "${RESULTS_DIR}/openswath.json" 2>/dev/null; then
   : # openswath.json verdict already combines stage + library-join outcomes
 else
   verdict="fail"

@@ -99,7 +99,7 @@ TRYPSIN_SPLIT_RE = re.compile(r"(?<=[KR])(?!P)")
 def read_entries(path):
     entries = []
     name, seq = None, []
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.rstrip("\r\n")
             if line.startswith(">"):
@@ -205,8 +205,14 @@ def main():
               file=sys.stderr)
         return 2
 
-    hye = read_entries(args.hye)
-    soce = read_entries(args.soce)
+    inputs = []
+    for path in (args.hye, args.soce):
+        try:
+            inputs.append(read_entries(path))
+        except UnicodeDecodeError as e:
+            print(f"ERROR: input not readable: {path}: {e}", file=sys.stderr)
+            return 2
+    hye, soce = inputs
     if not hye or not soce:
         print("ERROR: empty input FASTA (hye=%d, soce=%d entries)"
               % (len(hye), len(soce)), file=sys.stderr)
@@ -298,7 +304,7 @@ def main():
               f"(e.g. {examples})", file=sys.stderr)
         return 4
 
-    with open(args.out, "w") as out:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as out:
         for name, seq in hye:                                   # targets verbatim
             out.write(f">{name}\n{seq}\n")
         for name, seq in retained:                              # entrapment prefixed
@@ -328,7 +334,7 @@ def main():
           f"{PEPTIDE_MIN_LEN}-{PEPTIDE_MAX_LEN} aa")
 
     if args.summary:
-        with open(args.summary, "w") as summary:
+        with open(args.summary, "w", encoding="utf-8", newline="\n") as summary:
             summary.write(f"hye_entries={len(hye)}\n")
             summary.write(f"source_entries={len(soce)}\n")
             summary.write(f"retained_entries={len(retained)}\n")

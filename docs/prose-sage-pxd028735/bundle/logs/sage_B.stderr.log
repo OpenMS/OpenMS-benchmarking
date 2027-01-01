@@ -1,0 +1,23 @@
+[2026-11-27T22:46:15Z INFO  sage_cli::runner] generated 460210184 fragments, 12697839 peptides in 39.9270683s
+[2026-11-27T22:46:15Z INFO  sage_cli::runner] processing files 0 .. 1 
+[2026-11-27T22:46:45Z INFO  sage_cli::runner] - file IO:    29423 ms
+[2026-11-27T22:49:37Z INFO  sage_cli::runner] - search:    162992 ms (680 spectra/s)
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] Protein grouping with 107623 features
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found 37269 unique peptides in 9ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found 7013 meta peptides in 47ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found 6531 protein groups in 11ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found cover of 6531 metaproteins in 1ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  annotated 68055 features in 61ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] Protein grouping with 107623 features
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found 63783 unique peptides in 9ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found 18792 meta peptides in 62ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found 17913 protein groups in 32ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  found cover of 17913 metaproteins in 3ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] -  annotated 18011 features in 36ms
+[2026-11-27T22:49:51Z INFO  sage_core::protein_grouping] Grouped and inferred proteins in 298ms
+[2026-11-27T22:49:51Z INFO  sage_cli::runner] discovered 56312 target peptide-spectrum matches at 1% FDR
+[2026-11-27T22:49:51Z INFO  sage_cli::runner] discovered 37269 target peptides at 1% FDR
+[2026-11-27T22:49:51Z INFO  sage_cli::runner] discovered 5225 target proteins (supported by proteotypic peptides only) at 1% FDR
+[2026-11-27T22:49:51Z INFO  sage_cli::runner] discovered 5336 target protein groups (supported by proteotypic peptides only) at 1% FDR
+[2026-11-27T22:49:52Z INFO  sage_cli::runner] finished in 247s
+[2026-11-27T22:49:52Z INFO  sage_cli::runner] cite: "Sage: An Open-Source Tool for Fast Proteomics Searching and Quantification at Scale" https://doi.org/10.1021/acs.jproteome.3c00486

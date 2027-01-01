@@ -254,14 +254,14 @@ sys.path.insert(0, os.path.join(os.environ["SCRIPT_DIR_EXPORT"]))
 import prose_metrics as pm
 
 meta = {}
-with open(os.path.join(results_dir, "meta.txt")) as fh:
+with open(os.path.join(results_dir, "meta.txt"), encoding="utf-8", errors="replace") as fh:
     for line in fh:
         if "=" in line:
             k, _, v = line.partition("=")
             meta[k.strip()] = v.strip()
 
 stages = []
-with open(os.path.join(results_dir, "stages.tsv")) as fh:
+with open(os.path.join(results_dir, "stages.tsv"), encoding="utf-8") as fh:
     for row in csv.reader(fh, delimiter="\t"):
         if not row:
             continue
@@ -344,8 +344,9 @@ report = {
     "tool_versions": {k: v for k, v in meta.items() if k.endswith("_version")},
 }
 
-with open(os.path.join(results_dir, "prose.json"), "w") as fh:
+with open(os.path.join(results_dir, "prose.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(report, fh, indent=2)
+    fh.write("\n")
 PY
 
 # --- summary -----------------------------------------------------------------
@@ -357,7 +358,7 @@ while IFS=$'\t' read -r name required _rc _wall _cpu _peak status _reason; do
   fi
 done < "${RESULTS_DIR}/stages.tsv"
 
-if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["verdict"] == "pass" else 1)' "${RESULTS_DIR}/prose.json" 2>/dev/null; then
+if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8"))["verdict"] == "pass" else 1)' "${RESULTS_DIR}/prose.json" 2>/dev/null; then
   : # prose.json verdict already combines stage + peptdeep-feature outcomes
 else
   verdict="fail"

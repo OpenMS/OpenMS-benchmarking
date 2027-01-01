@@ -227,14 +227,14 @@ import csv, json, os
 results_dir = os.environ["RESULTS_DIR"]
 
 meta = {}
-with open(os.path.join(results_dir, "meta.txt")) as fh:
+with open(os.path.join(results_dir, "meta.txt"), encoding="utf-8", errors="replace") as fh:
     for line in fh:
         if "=" in line:
             k, _, v = line.partition("=")
             meta[k.strip()] = v.strip()
 
 stages = []
-with open(os.path.join(results_dir, "stages.tsv")) as fh:
+with open(os.path.join(results_dir, "stages.tsv"), encoding="utf-8") as fh:
     for row in csv.reader(fh, delimiter="\t"):
         if not row:
             continue
@@ -271,8 +271,9 @@ report = {
     "skipped_optional": skipped,
 }
 
-with open(os.path.join(results_dir, "smoke.json"), "w") as fh:
+with open(os.path.join(results_dir, "smoke.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(report, fh, indent=2)
+    fh.write("\n")
 PY
 
 # --- summary -----------------------------------------------------------------
