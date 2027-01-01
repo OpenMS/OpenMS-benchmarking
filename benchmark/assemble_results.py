@@ -10,7 +10,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-FAMILIES = ("openms", "openswath_dia/openms")
+# Result family -> file name pattern of the runs the renderer consumes.
+RESULT_PATTERNS = {
+    "openms": "smoke-*.json",
+    "openswath_dia/openms": "openswath_dia-*.json",
+}
+FAMILIES = tuple(RESULT_PATTERNS)
 
 
 class AssemblyError(Exception):
@@ -19,6 +24,12 @@ class AssemblyError(Exception):
 
 def _json_files(directory):
     return sorted(path for path in directory.rglob("*.json") if path.is_file())
+
+
+def _count_runs(root, family):
+    """Count a family's result files: direct children matching its pattern."""
+    matches = (root / family).glob(RESULT_PATTERNS[family])
+    return sum(1 for path in matches if path.is_file())
 
 
 def _overlaps(left, right):
@@ -129,8 +140,10 @@ def assemble_results(history_dir, generated_dir, out_dir):
     if not tool_files:
         raise AssemblyError(f"{tools_dir} contains no tool-reference JSONs")
 
+    # Count only result files, not every JSON: a stray notes.json or manifest
+    # must not mask an empty run history.
     generated_counts = {
-        family: len(generated_by_family[family]) for family in FAMILIES
+        family: _count_runs(generated_dir, family) for family in FAMILIES
     }
     if any(count == 0 for count in generated_counts.values()):
         raise AssemblyError(
@@ -192,10 +205,8 @@ def assemble_results(history_dir, generated_dir, out_dir):
 
         shutil.copytree(tools_dir, staging / "tools")
         _make_tree_writable(staging / "tools")
-        smoke = len(list((staging / "openms").glob("smoke-*.json")))
-        openswath = len(
-            list((staging / "openswath_dia" / "openms").glob("openswath_dia-*.json"))
-        )
+        smoke = _count_runs(staging, "openms")
+        openswath = _count_runs(staging, "openswath_dia/openms")
         tools = len(tool_files)
 
         _install_output(staging, out_dir)

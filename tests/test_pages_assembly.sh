@@ -246,6 +246,23 @@ echo '{"note":"not a result"}' > "$REPO/benchmark-data/openms/notes.json"
 echo '{"note":"not a result"}' > "$REPO/benchmark-data/openswath_dia/openms/notes.json"
 run_step "non-result JSONs on the data branch do not satisfy the history gate" 1 \
   "no usable history"
+# Each family is gated on its own: runs in one must not cover for the other.
+make_repo yes yes yes yes none
+rm "$REPO"/benchmark-data/openms/smoke-*.json
+echo '{"note":"not a result"}' > "$REPO/benchmark-data/openms/notes.json"
+run_step "unrelated JSON does not stand in for generated smoke runs" 1 \
+  "no usable history (smoke=0, openswath=2)"
+make_repo yes yes yes yes none
+rm "$REPO"/benchmark-data/openswath_dia/openms/openswath_dia-*.json
+echo '{"note":"not a result"}' > "$REPO/benchmark-data/openswath_dia/openms/notes.json"
+run_step "unrelated JSON does not stand in for generated openswath runs" 1 \
+  "no usable history (smoke=2, openswath=0)"
+# Only direct children count: the renderer does not read nested files.
+make_repo yes yes yes yes none
+mkdir "$REPO/benchmark-data/openms/nested"
+mv "$REPO"/benchmark-data/openms/smoke-*.json "$REPO/benchmark-data/openms/nested/"
+run_step "nested smoke results do not satisfy the history gate" 1 \
+  "no usable history (smoke=0, openswath=2)"
 make_repo yes yes no yes none
 run_step "missing tools/ on main fails clearly" 1 "tools is missing"
 make_repo yes yes empty yes none
