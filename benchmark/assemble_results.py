@@ -136,7 +136,12 @@ def assemble_results(history_dir, generated_dir, out_dir):
         raise AssemblyError(
             f"{tools_dir} is missing; the local tool-reference JSONs must stay on main"
         )
-    tool_files = _json_files(tools_dir)
+    # Like the renderer, accept only visible files directly in tools/.
+    tool_files = [
+        path
+        for path in tools_dir.glob("*.json")
+        if path.is_file() and not path.name.startswith(".")
+    ]
     if not tool_files:
         raise AssemblyError(f"{tools_dir} contains no tool-reference JSONs")
 

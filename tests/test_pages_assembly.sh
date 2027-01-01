@@ -267,6 +267,15 @@ make_repo yes yes no yes none
 run_step "missing tools/ on main fails clearly" 1 "tools is missing"
 make_repo yes yes empty yes none
 run_step "empty tools/ on main fails clearly" 1 "contains no tool-reference JSONs"
+# The renderer only reads tool references placed directly in tools/.
+make_repo yes yes empty yes none
+mkdir "$REPO/benchmark/results/tools/archive"
+fixture_result "$REPO/benchmark/results/tools/archive/ref.json" ref proteobench
+run_step "nested tool references alone do not satisfy the tools check" 1 \
+  "contains no tool-reference JSONs"
+check "a rejected tools/ tree publishes no output" \
+  "site-results was created despite the missing tool references" \
+  test ! -e "$REPO/site-results"
 make_repo yes yes yes yes none
 printf 'previous output\n' > "$REPO/site-results"
 run_step "regular file at --out-dir is rejected" 1 \
