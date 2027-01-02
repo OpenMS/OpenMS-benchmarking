@@ -79,3 +79,4 @@ jobs:
           bash tests/test_persist_step.sh
           bash tests/test_prepare_pxd028735_soce_sha.sh
           bash tests/test_prepare_prose_inputs_sha.sh
+          bash tests/test_runners.sh

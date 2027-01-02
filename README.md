@@ -386,6 +386,18 @@ definition validation, the test-list coverage guard, all Python suites, and
 all shell contract tests. The workflow lists the exact commands and files;
 running only the report tests does not reproduce the PR checks.
 
+To run the end-to-end contract test for all three benchmark runners
+(`run_smoke_benchmark.sh`, `run_openswath_benchmark.sh`, and
+`run_prose_benchmark.sh`) on its own:
+
+```bash
+bash tests/test_runners.sh
+```
+
+It exercises each runner end to end with temporary stub binaries and minimal
+synthetic fixtures in a temporary directory, so it does not require building
+OpenMS, downloading external engines, or network access.
+
 Repository structure
 --------
 
