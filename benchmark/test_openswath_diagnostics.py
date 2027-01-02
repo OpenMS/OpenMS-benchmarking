@@ -88,6 +88,33 @@ def test_missing_library_error_key_is_distinguished():
     print("PASS: an absent library_error key does not look like an empty one")
 
 
+def test_stage_error_is_reported_without_library_error():
+    with tempfile.TemporaryDirectory() as tmp:
+        message = "Required stage failed; correctness was not evaluated."
+        path = _write(tmp, _report(stage_error=message))
+        out = _joined(od.describe_failure(path))
+
+        assert "verdict: fail" in out, out
+        assert ("stage_error: " + message) in out, out
+        assert "library_error:" not in out, out
+        assert "stage join:" in out, out
+        assert "artifact output.featureXML: missing" in out, out
+    print("PASS: a required-stage failure does not imply a library join ran")
+
+
+def test_stage_error_handles_invalid_values():
+    with tempfile.TemporaryDirectory() as tmp:
+        for value, expected in (
+            ("   ", "stage_error: (empty string)"),
+            ({"detail": "nested"}, "stage_error: (not a string: dict)"),
+            ("x" * (od.MAX_ERROR_CHARS * 3), "more characters]"),
+        ):
+            out = _joined(od.describe_failure(_write(tmp, _report(stage_error=value))))
+            assert expected in out, out
+            assert "library_error:" not in out, out
+    print("PASS: invalid or long stage_error values are reported safely")
+
+
 def test_malformed_json_does_not_raise():
     with tempfile.TemporaryDirectory() as tmp:
         path = _write(tmp, '{"verdict": "fail", "correctness": {')
@@ -200,6 +227,8 @@ def main():
     test_valid_library_error_is_reported()
     test_empty_library_error_is_named()
     test_missing_library_error_key_is_distinguished()
+    test_stage_error_is_reported_without_library_error()
+    test_stage_error_handles_invalid_values()
     test_malformed_json_does_not_raise()
     test_non_object_json_is_reported()
     test_missing_file_is_reported()

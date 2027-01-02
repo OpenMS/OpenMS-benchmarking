@@ -3,7 +3,8 @@
 
 The runner used to print only a field name, so a CI failure did not say *why*
 the run failed. This module renders the correctness errors in openswath.json
-(``library_error`` and ``feature_count_error``), states precisely why a present
+(``library_error`` and ``feature_count_error``) or a required-stage error
+(``stage_error``), states precisely why a present
 field has no usable value (missing file, unreadable file, malformed JSON, absent
 or empty field), and lists the non-passing stages and the artifacts the run
 produced.
@@ -37,6 +38,18 @@ def _clip(value):
         value[:MAX_ERROR_CHARS],
         len(value) - MAX_ERROR_CHARS,
     )
+
+
+def _error_lines(name, error):
+    """Render one error without dumping structured values or unbounded text."""
+    if not isinstance(error, str):
+        return ["%s: (not a string: %s)" % (name, type(error).__name__)]
+    if not error.strip():
+        return ["%s: (empty string)" % name]
+    clipped = _clip(error)
+    if "\n" in clipped:
+        return ["%s:" % name] + ["  %s" % part for part in clipped.splitlines()]
+    return ["%s: %s" % (name, clipped)]
 
 
 def _stage_lines(report):
@@ -105,38 +118,16 @@ def describe_failure(json_path):
     correctness = report.get("correctness")
     if not isinstance(correctness, dict):
         lines.append("library_error: (correctness section missing or not an object)")
-    elif "library_error" not in correctness:
-        lines.append("library_error: (key absent - the join did not report an error)")
+    elif "stage_error" in correctness:
+        # The runner did not evaluate correctness when the required tool failed.
+        lines.extend(_error_lines("stage_error", correctness["stage_error"]))
     else:
-        error = correctness["library_error"]
-        if not isinstance(error, str):
-            lines.append("library_error: (not a string: %s)" % type(error).__name__)
-        elif not error.strip():
-            lines.append("library_error: (empty string)")
+        if "library_error" not in correctness:
+            lines.append("library_error: (key absent - the join did not report an error)")
         else:
-            clipped = _clip(error)
-            if "\n" in clipped:
-                lines.append("library_error:")
-                lines.extend("  %s" % part for part in clipped.splitlines())
-            else:
-                lines.append("library_error: %s" % clipped)
-
-    if isinstance(correctness, dict) and "feature_count_error" in correctness:
-        error = correctness["feature_count_error"]
-        if not isinstance(error, str):
-            lines.append(
-                "feature_count_error: (not a string: %s)"
-                % type(error).__name__
-            )
-        elif not error.strip():
-            lines.append("feature_count_error: (empty string)")
-        else:
-            clipped = _clip(error)
-            if "\n" in clipped:
-                lines.append("feature_count_error:")
-                lines.extend("  %s" % part for part in clipped.splitlines())
-            else:
-                lines.append("feature_count_error: %s" % clipped)
+            lines.extend(_error_lines("library_error", correctness["library_error"]))
+        if "feature_count_error" in correctness:
+            lines.extend(_error_lines("feature_count_error", correctness["feature_count_error"]))
 
     lines.extend(_stage_lines(report))
     lines.extend(_artifact_lines(os.path.dirname(os.path.abspath(json_path))))
