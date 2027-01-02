@@ -23,9 +23,9 @@ on:
           - source
           - package
       openms_sha:
-        description: "OpenMS commit SHA to build and benchmark (source mode). ONNX/ProSE jobs additionally require a SHA carrying PR #9975 ONNX support (cmake/Modules/FindONNXRuntime.cmake, added after f1768367); the default satisfies both. In package mode this input is optional: if set, the package's embedded OpenMS SHA must match it or the run fails loudly."
+        description: "Optional OpenMS revision. Source mode uses the workflow's pinned fallback when empty; ONNX/ProSE require a revision with PR #9975 support. Package mode checks any supplied SHA against the package."
         required: false
-        default: "e4b9609c95cac0c64b7d991d0c047d5fac2c7a27"
+        default: ""
       package_date:
         description: "Package mode only: archive date (YYYY.MM.DD, the upload-day directory; the .deb inside is the prior night's build). Empty = newest available at dispatch."
         required: false
@@ -48,9 +48,30 @@ on:
         type: string
 
 jobs:
+  resolve-sha:
+    name: "Select source-build revision"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      revision: ${{ steps.select.outputs.revision }}
+    steps:
+      - id: select
+        shell: bash
+        env:
+          REQUESTED_REVISION: ${{ inputs.openms_sha }}
+          FALLBACK_REVISION: e4b9609c95cac0c64b7d991d0c047d5fac2c7a27
+        run: |
+          revision=${REQUESTED_REVISION:-$FALLBACK_REVISION}
+          if [[ "$revision" == *$'\n'* || "$revision" == *$'\r'* ]]; then
+            echo "ERROR: OpenMS revision must be a single line" >&2
+            exit 1
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
   build-openms:
     name: "Build OpenMS (Linux, fixed SHA)"
     runs-on: ubuntu-24.04
+    needs: resolve-sha
     # Package mode consumes the published .deb instead of a source build; the
     # build job is skipped entirely. Guarding here keeps every dependent job's
     # `needs:` intact (skipped, not unfulfilled) so the workflow graph stays valid.
@@ -64,7 +85,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: OpenMS/OpenMS
-          ref: ${{ inputs.openms_sha }}
+          ref: ${{ needs.resolve-sha.outputs.revision }}
 
       # Resolve the full SHA so the results record exactly what was built,
       # even when the input is a short SHA or a branch name.
@@ -418,11 +439,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The input's non-empty default is treated as unset in package
-          # mode: workflow_dispatch cannot distinguish "user set it" from
-          # "default left in place", and a default package dispatch must
-          # never be required to match an arbitrary source-mode SHA.
-          PINNED_DEFAULT_SHA="e4b9609c95cac0c64b7d991d0c047d5fac2c7a27"
           hdr="$RUNNER_TEMP/deb-prefix/usr/include/OpenMS/openms_package_version.h"
           if [[ ! -f "$hdr" ]]; then
             echo "ERROR: $hdr not found in package - cannot establish provenance" >&2
@@ -442,9 +458,8 @@ jobs:
           printf '%s' "$full" | grep -qE '^[0-9a-f]{40}$' || full=""
           if [[ -z "$full" ]]; then
             # Fail closed on a strict SHA request; otherwise record the short
-            # form with an explicit caveat. The pinned default counts as no
-            # request (see top of step).
-            if [[ -n "${REQUESTED_SHA:-}" && "$REQUESTED_SHA" != "$PINNED_DEFAULT_SHA" ]]; then
+            # form with an explicit caveat when no SHA was requested.
+            if [[ -n "${REQUESTED_SHA:-}" ]]; then
               echo "ERROR: could not resolve package SHA '$pkg_short' to a full SHA; cannot verify it against the requested SHA. Aborting (strict SHA guard)." >&2
               exit 1
             fi
@@ -456,11 +471,10 @@ jobs:
           fi
           echo "Package provenance: sha=$pkg_sha branch=$pkg_branch version=$pkg_version ($sha_note)"
           # Strict SHA guard: a requested openms_sha must match the package.
-          # The pinned default counts as no request (see top of step).
           # Charset-validate the caller-controlled input before it reaches the
           # commit-resolution API (defense in depth; a malformed SHA would
           # otherwise be interpolated into the curl URL verbatim).
-          if [[ -n "${REQUESTED_SHA:-}" && "$REQUESTED_SHA" != "$PINNED_DEFAULT_SHA" ]]; then
+          if [[ -n "${REQUESTED_SHA:-}" ]]; then
             printf '%s' "$REQUESTED_SHA" | grep -qE '^[0-9a-fA-F]{7,40}$' || {
               echo "ERROR: requested OpenMS SHA '$REQUESTED_SHA' is not a plausible git SHA (7-40 hex chars)" >&2
               exit 1
@@ -840,6 +854,7 @@ jobs:
   build-openms-onnx:
     name: "Build OpenMS with ONNX (ProSE + PeptDeep, fixed SHA)"
     runs-on: ubuntu-24.04
+    needs: resolve-sha
     timeout-minutes: 90
     # ONNX benchmarking requires a source build with WITH_ONNX=ON; published
     # Debian packages do not contain ONNX Runtime (verified: no libonnxruntime
@@ -852,7 +867,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: OpenMS/OpenMS
-          ref: ${{ inputs.openms_sha }}
+          ref: ${{ needs.resolve-sha.outputs.revision }}
 
       - name: Resolve pinned SHA
         id: sha
