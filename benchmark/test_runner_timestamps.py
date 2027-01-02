@@ -4,10 +4,12 @@
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from prose_metrics import PEPTDEEP_FEATURES
 from test_prose_metrics import make_idxml, pid
@@ -195,6 +197,17 @@ def test_runners_survive_non_utf8_tool_version_bytes():
         assert payload["tool_versions"]["comet_version"] == "tool\ufffdv1"
 
 
+def _bash_runner_command(bash_exe, root, runner):
+    # Forward slashes work for Git Bash and native Windows Python alike.
+    return [bash_exe, (root / f"run_{runner}_benchmark.sh").as_posix()]
+
+
+def test_runner_path_is_bash_compatible():
+    root = PureWindowsPath(r"C:\Work Folder\benchmark")
+    command = _bash_runner_command("bash", root, "prose")
+    assert command == ["bash", "C:/Work Folder/benchmark/run_prose_benchmark.sh"], command
+
+
 def test_stage_failures_preserve_json():
     # Real shell entry points with controlled stand-ins for expensive binaries.
     # Failed tools may leave corrupt partial scientific outputs.
@@ -245,20 +258,21 @@ exit 0
     )
     failures = []
     for runner, filename, failed, trace, stage in cases:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(prefix="runner fixture ") as tmp:
             root = Path(tmp)
             binaries = root / "bin"
             binaries.mkdir()
             for name in ("CometAdapter", "DecoyDatabase", "FileConverter",
                          "PercolatorAdapter", "OpenSwathWorkflow", "ProSE"):
                 path = binaries / name
-                path.write_text(stub, encoding="utf-8")
+                path.write_text(stub, encoding="utf-8", newline="\n")
                 path.chmod(0o755)
             engines = root / "engines"
             engines.mkdir()
             for name in ("comet", "percolator"):
                 path = engines / name
-                path.write_text("#!/usr/bin/env bash\necho stub\n", encoding="utf-8")
+                path.write_text("#!/usr/bin/env bash\necho stub\n", encoding="utf-8",
+                                newline="\n")
                 path.chmod(0o755)
             for name in ("input.mzML", "database.fasta"):
                 (root / name).touch()
@@ -269,20 +283,32 @@ exit 0
                            [pid("PEPTIDEA", 0.001, "PH_0", "target",
                                 extra={f: 0.5 for f in PEPTDEEP_FEATURES})],
                            extra_features=",".join(PEPTDEEP_FEATURES))
+            # Match test_prose_metrics.py: avoid the Windows python3 Store alias
+            # and the WSL launcher, and keep shell scripts LF-terminated.
+            shim = binaries / "python3"
+            shim.write_text(
+                "#!/usr/bin/env bash\nexec %s \"$@\"\n"
+                % shlex.quote(Path(sys.executable).as_posix()),
+                encoding="utf-8", newline="\n",
+            )
+            shim.chmod(0o755)
+            bash_exe = shutil.which("bash") or "bash"
             results = root / "results"
             trace_file = root / "trace"
             env = {
-                **os.environ, "LC_ALL": "C", "OPENMS_BIN": str(binaries),
-                "ENGINES_DIR": str(engines), "RESULTS_DIR": str(results),
-                "PROSE_INPUT": str(root / "input.mzML"),
-                "PROSE_FASTA": str(root / "database.fasta"),
-                "PROSE_EXE": str(binaries / "ProSE"),
-                "PERCOLATOR_EXE": str(engines / "percolator"),
-                "FAIL_STAGE": failed, "STUB_TRACE": str(trace_file),
-                "STUB_FIXTURES": str(root),
+                **os.environ, "LC_ALL": "C",
+                "PATH": binaries.as_posix() + os.pathsep + os.environ.get("PATH", ""),
+                "OPENMS_BIN": binaries.as_posix(),
+                "ENGINES_DIR": engines.as_posix(), "RESULTS_DIR": results.as_posix(),
+                "PROSE_INPUT": (root / "input.mzML").as_posix(),
+                "PROSE_FASTA": (root / "database.fasta").as_posix(),
+                "PROSE_EXE": (binaries / "ProSE").as_posix(),
+                "PERCOLATOR_EXE": (engines / "percolator").as_posix(),
+                "FAIL_STAGE": failed, "STUB_TRACE": trace_file.as_posix(),
+                "STUB_FIXTURES": root.as_posix(),
             }
             result = subprocess.run(
-                ["bash", str(ROOT / f"run_{runner}_benchmark.sh")],
+                _bash_runner_command(bash_exe, ROOT, runner),
                 capture_output=True, text=True, env=env, timeout=30,
             )
             optional = stage == "percolator"
@@ -341,5 +367,6 @@ if __name__ == "__main__":
     test_openswath_runner_json_utf8_and_lf()
     test_prose_runner_json_utf8_and_lf()
     test_runners_survive_non_utf8_tool_version_bytes()
+    test_runner_path_is_bash_compatible()
     test_stage_failures_preserve_json()
-    print("7 tests passed")
+    print("8 tests passed")
