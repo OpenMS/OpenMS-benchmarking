@@ -468,7 +468,7 @@ run_isolated() {
       PROSE_EXTRA_SEARCH_ARGS GITHUB_RUN_ID STUB_CALL_LOG \
       STUB_FAIL_DECOY_DATABASE STUB_FAIL_COMET_ADAPTER STUB_FAIL_PERCOLATOR_ADAPTER \
       STUB_FAIL_OPENSWATH_WORKFLOW STUB_FAIL_PROSE_BASELINE STUB_FAIL_PROSE_PEPTDEEP
-    for kv in "${envs[@]}"; do export "${kv}"; done
+    for kv in "${envs[@]}"; do export "${kv?}"; done
     exec "${BASH}" "${runner}"
   ) > "${dir}/stdout" 2> "${dir}/stderr"
   RUN_RC=$?
