@@ -40,8 +40,10 @@ fi
 
 # Native win32 Python cannot read POSIX /tmp paths passed via env vars.
 WORK_ROOT="${TMP}"
+REPO_ROOT_PY="${REPO_ROOT}"
 if [[ "$(python3 -c 'import sys; print(sys.platform)')" == "win32" ]] && command -v cygpath >/dev/null 2>&1; then
   WORK_ROOT="$(cygpath -m "${TMP}")"
+  REPO_ROOT_PY="$(cygpath -m "${REPO_ROOT}")"
 fi
 
 # --- assertions --------------------------------------------------------------
@@ -105,6 +107,37 @@ assert_stage_absent() {
   n="$(awk -F'\t' -v s="${stage}" '$1 == s { n++ } END { print n + 0 }' "${tsv}")"
   if [[ "${n}" -eq 0 ]]; then pass_check "${label}"
   else fail_check "${label}" "expected stage '${stage}' absent, found ${n} row(s)"; fi
+}
+
+assert_fallback_stages() {
+  local label="$1" tsv="$2" expected="$3" ok
+  [[ -f "${tsv}" ]] || { fail_check "${label}" "missing stages.tsv: ${tsv}"; return; }
+  ok="$(awk -F'\t' -v e="${expected}" '
+    NF != 8 || $4 !~ /^[0-9]+\.[0-9]{2}$/ || $5 != "0.00" || $6 != "0" { bad++ }
+    END { print (NR == e && bad == 0) ? 1 : 0 }
+  ' "${tsv}")"
+  if [[ "${ok}" -eq 1 ]]; then pass_check "${label}"
+  else fail_check "${label}" "expected ${expected} fallback row(s) (wall=N.NN, cpu=0.00, peak_kb=0), got: $(tr -s '\t\n' ' ' < "${tsv}" | cut -c1-200)"; fi
+}
+
+assert_fallback_json() {
+  local label="$1" json_path="$2" msg
+  if msg="$(python3 - "${json_path}" <<'PY' 2>&1
+import json, math, sys
+data = json.loads(open(sys.argv[1], encoding="utf-8").read())
+stages = data.get("stages")
+assert isinstance(stages, list) and stages, f"expected non-empty stages list, got {stages!r}"
+for s in stages:
+    w, c, r = s.get("wall_time_s"), s.get("cpu_time_s"), s.get("peak_rss_kb")
+    assert type(w) is float and math.isfinite(w) and w >= 0.0, f"{s.get('name')}.wall_time_s={w!r}"
+    assert type(c) is float and c == 0.0, f"{s.get('name')}.cpu_time_s={c!r}"
+    assert type(r) is int and r == 0, f"{s.get('name')}.peak_rss_kb={r!r}"
+for name, arm in (data.get("arms") or {}).items():
+    mb = arm.get("peak_rss_mb")
+    assert type(mb) is float and mb == 0.0, f"arms.{name}.peak_rss_mb={mb!r}"
+PY
+  )"; then pass_check "${label}"
+  else fail_check "${label}" "${msg}"; fi
 }
 
 assert_xml_well_formed() {
@@ -475,24 +508,50 @@ run_isolated() {
   set -e
 }
 
+# Create an isolated copy of a runner with its /usr/bin/time check forced false
+# (and SCRIPT_DIR pinned to benchmark/) so the coarse-timing fallback runs even
+# on Linux hosts where GNU time is installed, without editing production runners.
+make_no_time_runner() {
+  local src="$1" dst="$2"
+  mkdir -p "$(dirname "${dst}")"
+  python3 - "${src}" "${dst}" "${REPO_ROOT_PY}" <<'PY'
+import os, shlex, sys
+src, dst, repo_root = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(src, encoding="utf-8", newline="").read()
+old_sd = 'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"'
+new_sd = "SCRIPT_DIR=" + shlex.quote(repo_root.rstrip("/") + "/benchmark")
+old_t = "  if command -v /usr/bin/time >/dev/null 2>&1 && [[ -x /usr/bin/time ]]; then"
+new_t = "  if false; then"
+if text.count(old_sd) != 1 or text.count(old_t) != 1:
+    raise SystemExit(
+        f"unexpected runner structure in {src}: "
+        f"SCRIPT_DIR matches={text.count(old_sd)}, /usr/bin/time matches={text.count(old_t)}"
+    )
+text = text.replace(old_sd, new_sd, 1).replace(old_t, new_t, 1)
+with open(dst, "w", encoding="utf-8", newline="\n") as fh:
+    fh.write(text)
+os.chmod(dst, 0o755)
+PY
+}
+
 run_smoke() {
   local d="$1"; shift; setup_stubs "${d}"
   run_isolated "${d}" "OPENMS_BIN=${d}/openms_bin" "ENGINES_DIR=${d}/engines_dir" \
     "FIXTURES_DIR=${d}/fixtures" "RESULTS_DIR=${d}/results" "OPENMS_SHA=stubsha123" \
-    "STUB_CALL_LOG=${d}/calls.log" "$@" -- "${SMOKE_RUNNER}"
+    "STUB_CALL_LOG=${d}/calls.log" "$@" -- "${RUNNER_OVERRIDE:-${SMOKE_RUNNER}}"
 }
 run_openswath() {
   local d="$1"; shift; setup_stubs "${d}"
   run_isolated "${d}" "OPENMS_BIN=${d}/openms_bin" "FIXTURES_DIR=${d}/fixtures" \
     "RESULTS_DIR=${d}/results" "OPENMS_SHA=stubsha123" "STUB_CALL_LOG=${d}/calls.log" \
-    "$@" -- "${OPENSWATH_RUNNER}"
+    "$@" -- "${RUNNER_OVERRIDE:-${OPENSWATH_RUNNER}}"
 }
 run_prose() {
   local d="$1"; shift; setup_stubs "${d}"
   run_isolated "${d}" "OPENMS_BIN=${d}/openms_bin" "PROSE_INPUT=${d}/fixtures/prose_input.mzML" \
     "PROSE_FASTA=${d}/fixtures/prose_entrapment.fasta" "PERCOLATOR_EXE=${d}/engines_dir/Percolator/percolator" \
     "RESULTS_DIR=${d}/results" "OPENMS_SHA=stubsha123" "STUB_CALL_LOG=${d}/calls.log" \
-    "$@" -- "${PROSE_RUNNER}"
+    "$@" -- "${RUNNER_OVERRIDE:-${PROSE_RUNNER}}"
 }
 
 # --- 1. Smoke runner ---------------------------------------------------------
@@ -631,6 +690,54 @@ for var in OPENMS_BIN PROSE_INPUT PROSE_FASTA PERCOLATOR_EXE; do
   assert_eq "prose missing ${var}: exit code 2" "2" "${RUN_RC}"
   assert_contains "prose missing ${var}: message" "${var}" "${d}/stderr"
 done
+
+# --- 4. Forced no-/usr/bin/time fallback contract tests ----------------------
+echo; echo "== no-/usr/bin/time fallback contract tests =="
+
+no_time_dir="${WORK_ROOT}/no_time_runners"
+make_no_time_runner "${SMOKE_RUNNER}" "${no_time_dir}/run_smoke_benchmark.sh"
+make_no_time_runner "${OPENSWATH_RUNNER}" "${no_time_dir}/run_openswath_benchmark.sh"
+make_no_time_runner "${PROSE_RUNNER}" "${no_time_dir}/run_prose_benchmark.sh"
+
+d="${WORK_ROOT}/smoke_fallback_pass"
+RUNNER_OVERRIDE="${no_time_dir}/run_smoke_benchmark.sh" run_smoke "${d}"
+assert_eq "smoke fallback pass: exit code 0" "0" "${RUN_RC}"
+assert_lines "smoke fallback pass: stage order" "${d}/calls.log" DecoyDatabase CometAdapter PercolatorAdapter
+assert_fallback_stages "smoke fallback pass: stages.tsv metrics" "${d}/results/stages.tsv" 3
+assert_json_contract "smoke fallback pass: smoke.json contract" "${d}/results/smoke.json" smoke_pass
+assert_fallback_json "smoke fallback pass: zero cpu/rss in JSON" "${d}/results/smoke.json"
+
+d="${WORK_ROOT}/smoke_fallback_skip"
+RUNNER_OVERRIDE="${no_time_dir}/run_smoke_benchmark.sh" run_smoke "${d}" "STUB_FAIL_PERCOLATOR_ADAPTER=3"
+assert_eq "smoke fallback skip: exit code 0" "0" "${RUN_RC}"
+assert_stage_row "smoke fallback skip: percolator skipped row" "${d}/results/stages.tsv" percolator false 3 skipped
+assert_fallback_stages "smoke fallback skip: stages.tsv metrics" "${d}/results/stages.tsv" 3
+assert_json_contract "smoke fallback skip: smoke.json contract" "${d}/results/smoke.json" smoke_percolator_skip
+assert_fallback_json "smoke fallback skip: zero cpu/rss in JSON" "${d}/results/smoke.json"
+
+d="${WORK_ROOT}/smoke_fallback_fail"
+RUNNER_OVERRIDE="${no_time_dir}/run_smoke_benchmark.sh" run_smoke "${d}" "STUB_FAIL_COMET_ADAPTER=8"
+assert_eq "smoke fallback fail: exit code 1" "1" "${RUN_RC}"
+assert_lines "smoke fallback fail: percolator not executed" "${d}/calls.log" DecoyDatabase CometAdapter
+assert_stage_row "smoke fallback fail: decoy_database pass row" "${d}/results/stages.tsv" decoy_database true 0 pass
+assert_stage_row "smoke fallback fail: comet fail row" "${d}/results/stages.tsv" comet true 8 fail
+assert_fallback_stages "smoke fallback fail: stages.tsv metrics" "${d}/results/stages.tsv" 2
+assert_file_not_exists "smoke fallback fail: comet.idXML absent" "${d}/results/comet.idXML"
+assert_file_not_exists "smoke fallback fail: rescored.idXML absent" "${d}/results/rescored.idXML"
+
+d="${WORK_ROOT}/openswath_fallback_pass"
+RUNNER_OVERRIDE="${no_time_dir}/run_openswath_benchmark.sh" run_openswath "${d}"
+assert_eq "openswath fallback pass: exit code 0" "0" "${RUN_RC}"
+assert_fallback_stages "openswath fallback pass: stages.tsv metrics" "${d}/results/stages.tsv" 1
+assert_json_contract "openswath fallback pass: openswath.json contract" "${d}/results/openswath.json" openswath_pass
+assert_fallback_json "openswath fallback pass: zero cpu/rss in JSON" "${d}/results/openswath.json"
+
+d="${WORK_ROOT}/prose_fallback_pass"
+RUNNER_OVERRIDE="${no_time_dir}/run_prose_benchmark.sh" run_prose "${d}" "PROSE_ENTRAPMENT_PREFIX=ENTRAPMENT_" "PROSE_THREADS=2"
+assert_eq "prose fallback pass: exit code 0" "0" "${RUN_RC}"
+assert_fallback_stages "prose fallback pass: stages.tsv metrics" "${d}/results/stages.tsv" 2
+assert_json_contract "prose fallback pass: prose.json contract" "${d}/results/prose.json" prose_pass
+assert_fallback_json "prose fallback pass: zero cpu/rss in JSON" "${d}/results/prose.json"
 
 echo; echo "== summary =="
 echo "total:  $((passed + failed))"
