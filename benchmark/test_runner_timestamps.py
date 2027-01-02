@@ -9,6 +9,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+from prose_metrics import PEPTDEEP_FEATURES
+from test_prose_metrics import make_idxml, pid
+
 
 ROOT = Path(__file__).resolve().parent
 RUNNERS = (
@@ -208,7 +211,7 @@ if [[ "$name" == "ProSE" ]]; then
   done
 fi
 echo "$name" >> "$STUB_TRACE"
-if [[ "$name" == "$FAIL_STAGE" ]]; then
+if [[ ",$FAIL_STAGE," == *",$name,"* ]]; then
   while [[ $# -gt 1 ]]; do
     case "$1" in
       -out_features|-out_qc|-out_idxml) echo "partial" > "$2" ;;
@@ -217,9 +220,9 @@ if [[ "$name" == "$FAIL_STAGE" ]]; then
   done
   exit 7
 fi
-if [[ "$name" == "prose_baseline" ]]; then
+if [[ "$name" == prose_* ]]; then
   while [[ $# -gt 1 ]]; do
-    if [[ "$1" == "-out_idxml" ]]; then printf '<IdXML />' > "$2"; fi
+    if [[ "$1" == "-out_idxml" ]]; then cp "$STUB_FIXTURES/$name.idXML" "$2"; fi
     shift
   done
 fi
@@ -232,9 +235,13 @@ exit 0
          ["DecoyDatabase", "CometAdapter", "PercolatorAdapter"], "percolator"),
         ("openswath", "openswath.json", "OpenSwathWorkflow", ["OpenSwathWorkflow"],
          "openswath_workflow"),
-        ("prose", "prose.json", "prose_baseline", ["prose_baseline"], "prose_baseline"),
+        ("prose", "prose.json", "prose_baseline", ["prose_baseline", "prose_peptdeep"],
+         "prose_baseline"),
         ("prose", "prose.json", "prose_peptdeep", ["prose_baseline", "prose_peptdeep"],
          "prose_peptdeep"),
+        ("prose", "prose.json", "prose_baseline,prose_peptdeep",
+         ["prose_baseline", "prose_peptdeep"], "prose_baseline,prose_peptdeep"),
+        ("prose", "prose.json", "", ["prose_baseline", "prose_peptdeep"], ""),
     )
     failures = []
     for runner, filename, failed, trace, stage in cases:
@@ -255,6 +262,13 @@ exit 0
                 path.chmod(0o755)
             for name in ("input.mzML", "database.fasta"):
                 (root / name).touch()
+            if runner == "prose":
+                make_idxml(root / "prose_baseline.idXML",
+                           [pid("PEPTIDEA", 0.001, "PH_0", "target")])
+                make_idxml(root / "prose_peptdeep.idXML",
+                           [pid("PEPTIDEA", 0.001, "PH_0", "target",
+                                extra={f: 0.5 for f in PEPTDEEP_FEATURES})],
+                           extra_features=",".join(PEPTDEEP_FEATURES))
             results = root / "results"
             trace_file = root / "trace"
             env = {
@@ -265,24 +279,27 @@ exit 0
                 "PROSE_EXE": str(binaries / "ProSE"),
                 "PERCOLATOR_EXE": str(engines / "percolator"),
                 "FAIL_STAGE": failed, "STUB_TRACE": str(trace_file),
+                "STUB_FIXTURES": str(root),
             }
             result = subprocess.run(
                 ["bash", str(ROOT / f"run_{runner}_benchmark.sh")],
                 capture_output=True, text=True, env=env, timeout=30,
             )
             optional = stage == "percolator"
-            verdict = "pass" if optional else "fail"
+            failed_stages = stage.split(",") if stage else []
+            verdict = "pass" if optional or not failed_stages else "fail"
             try:
-                assert result.returncode == (0 if optional else 1), (
+                assert result.returncode == (0 if verdict == "pass" else 1), (
                     runner, result.returncode, result.stderr
                 )
                 assert trace_file.read_text().splitlines() == trace, (runner, failed)
                 assert (results / filename).is_file(), (runner, failed, "missing JSON")
                 report = json.loads((results / filename).read_text())
                 assert report["verdict"] == verdict, report
-                recorded = next(s for s in report["stages"] if s["name"] == stage)
-                assert recorded["status"] == ("skipped" if optional else "fail"), recorded
-                assert recorded["exit_code"] == 7, recorded
+                for failed_stage in failed_stages:
+                    recorded = next(s for s in report["stages"] if s["name"] == failed_stage)
+                    assert recorded["status"] == ("skipped" if optional else "fail"), recorded
+                    assert recorded["exit_code"] == 7, recorded
                 assert f"Verdict: {verdict}" in (results / "summary.txt").read_text()
                 normalized = root / "normalized.json"
                 cmd = [sys.executable, str(ROOT / "report/report_generate.py"), "normalize"]
@@ -298,12 +315,20 @@ exit 0
                 if runner == "openswath":
                     assert "actual_features" not in report["correctness"]
                     assert "stage openswath_workflow: status=fail" in result.stdout
+                    assert "stage_error: Required stage failed;" in result.stdout
+                    assert "library_error:" not in result.stdout
                 elif runner == "prose":
-                    arm = stage.removeprefix("prose_")
-                    assert "error" in report["arms"][arm]
-                    assert "target_psms_at_1pct_fdr" not in report["arms"][arm]
-                    if arm == "baseline":
-                        assert "error" in report["arms"]["peptdeep"]
+                    assert [s["name"] for s in report["stages"]] == trace
+                    for arm in ("baseline", "peptdeep"):
+                        arm_report = report["arms"][arm]
+                        if f"prose_{arm}" in failed_stages:
+                            assert "error" in arm_report
+                            assert "target_psms_at_1pct_fdr" not in arm_report
+                        else:
+                            assert "error" not in arm_report, arm_report
+                            assert arm_report["target_psms_at_1pct_fdr"] == 1
+                            if arm == "peptdeep":
+                                assert arm_report["peptdeep_features_missing"] == []
             except AssertionError as exc:
                 failures.append(str(exc))
     assert not failures, failures
