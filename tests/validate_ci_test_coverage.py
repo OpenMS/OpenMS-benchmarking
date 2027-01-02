@@ -2,10 +2,10 @@
 """CI test coverage guard for the lightweight PR checks.
 
 The guard compares tracked test files with the explicit test lists in
-``.github/workflows/pr-checks.yml``. It covers both Python tests under
-``benchmark/``, ``docs/`` or ``tests/`` and shell contract tests at any depth
-under ``benchmark/`` or ``tests/``. A new test therefore turns CI red until it
-is either listed in the workflow or deliberately excluded below with a reason.
+``.github/workflows/pr-checks.yml``. It covers both Python tests and shell
+contract tests at any depth under ``benchmark/``, ``docs/`` or ``tests/``. A
+new test therefore turns CI red until it is either listed in the workflow or
+deliberately excluded below with a reason.
 
 A test may only run from the two list steps. A step that runs a test file
 on its own is a configuration error, because tools that read the lists would
@@ -37,7 +37,7 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pr-checks.yml"
 PYTHON_WORKFLOW_STEP = "Run Python test suites"
 SHELL_WORKFLOW_STEP = "Run shell contract tests"
 PYTHON_SCOPE_DIRS = ("benchmark", "docs", "tests")
-SHELL_SCOPE_DIRS = ("benchmark", "tests")
+SHELL_SCOPE_DIRS = ("benchmark", "docs", "tests")
 SHELL_OPERATOR_RE = re.compile(r"[|&;<>`$()]")
 SHELL_PATH_SYNTAX_RE = re.compile(r"[*?\[\]{}'\"]")
 TEST_FILE_RE = re.compile(r"test_[^/]*\.(?:py|sh)")
@@ -90,7 +90,7 @@ def discovered_python_tests():
 
 
 def discovered_shell_tests():
-    """Tracked test_*.sh contract tests at any depth under benchmark/ or tests/."""
+    """Tracked test_*.sh contract tests at any depth under benchmark/, docs/ or tests/."""
     return sorted(
         path
         for path in _git_ls_files(SHELL_SCOPE_DIRS)

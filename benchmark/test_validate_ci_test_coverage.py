@@ -409,6 +409,33 @@ def test_python_scope_includes_docs_and_tests():
     print("PASS: Python tests under docs/ and tests/ must be listed")
 
 
+def test_shell_tests_under_docs_in_scope():
+    nested = "docs/report/test_report.sh"
+    assert guard._shell_path_in_scope(nested)
+    assert not guard._shell_path_in_scope("docs/report/run.sh")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        test_file = root / nested
+        test_file.parent.mkdir(parents=True)
+        test_file.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", nested], cwd=root, check=True)
+        with mock.patch.object(guard, "REPO_ROOT", root):
+            discovered = guard.discovered_shell_tests()
+    assert discovered == [nested], discovered
+
+    unlisted = guard.coverage_mismatches(
+        discovered, [], {}, guard._shell_path_in_scope
+    )
+    assert unlisted["missing"] == [nested], unlisted
+    listed = guard.coverage_mismatches(
+        discovered, discovered, {}, guard._shell_path_in_scope
+    )
+    assert not any(listed.values()), listed
+    print("PASS: shell tests under docs/ are discovered and must be listed in CI")
+
+
 def test_python_tests_under_tests_dir_in_scope():
     for path in (
         "benchmark/test_one.py",
@@ -473,6 +500,7 @@ def main():
     test_nested_shell_tests_in_scope()
     test_tests_outside_list_steps_are_fatal()
     test_python_scope_includes_docs_and_tests()
+    test_shell_tests_under_docs_in_scope()
     test_python_tests_under_tests_dir_in_scope()
     print("\nAll CI test coverage guard tests passed.")
 
