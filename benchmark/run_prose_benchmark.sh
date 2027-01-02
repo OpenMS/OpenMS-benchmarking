@@ -114,10 +114,6 @@ record_stage() {
 run_stage() {
   local name="$1" required="$2"
   shift 2
-  if (( required_failed )); then
-    log "  [NOT RUN] ${name} - earlier required stage failed"
-    return 0
-  fi
   local logfile="${RESULTS_DIR}/logs/${name}.log"
   local wall_s cpu_s peak_kb rc time_out
 
@@ -161,10 +157,7 @@ run_stage() {
   elif [[ "${required}" == "true" ]]; then
     status="fail"
     reason="required stage failed (see logs/${name}.log)"
-    record_stage "${name}" "${required}" "${rc}" "${wall_s}" "${cpu_s}" "${peak_kb}" "${status}" "${reason}"
     log "  [FAIL] ${name} (exit ${rc}) - required stage failed, see logs/${name}.log"
-    required_failed=1
-    return 0
   else
     status="skipped"
     reason="optional stage failed (exit ${rc})"
@@ -211,7 +204,8 @@ log "versions recorded in meta.txt"
 
 # --- stages ------------------------------------------------------------------
 
-required_failed=0
+# Both arms read the same inputs independently. Record failures without
+# preventing the other arm from running. The final report determines the verdict.
 : > "${RESULTS_DIR}/stages.tsv"
 
 # Shared search configuration. Both arms get the exact same arguments apart
@@ -314,7 +308,7 @@ for name, idxml, stage in (
     path = os.path.join(results_dir, idxml)
     st = next((s for s in stages if s["name"] == stage), None)
     if st is None:
-        arms[name] = {"error": "Not run because an earlier required stage failed."}
+        arms[name] = {"error": "Required stage was not recorded."}
         continue
     if st["status"] == "pass":
         counts = arm_metrics(name, path)
