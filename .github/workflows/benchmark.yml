@@ -51,6 +51,7 @@ jobs:
   resolve-sha:
     name: "Select source-build revision"
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       revision: ${{ steps.select.outputs.revision }}
     steps:

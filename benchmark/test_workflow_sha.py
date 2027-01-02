@@ -11,6 +11,10 @@ import yaml
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/benchmark.yml"
 
 
+# These tests run the workflow's Bash steps and need a POSIX shell.
+skip_on_windows = unittest.skipIf(os.name == "nt", "requires a POSIX shell")
+
+
 class WorkflowShaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -34,15 +38,27 @@ class WorkflowShaTest(unittest.TestCase):
             self.assertEqual(job["outputs"]["openms_sha"], "${{ steps.sha.outputs.sha }}")
         self.assertEqual(self.jobs["package-runtime"]["outputs"]["openms_sha"], "${{ steps.provenance.outputs.pkg_sha }}")
 
+    def run_selector(self, requested):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "output"
+            env = dict(os.environ, REQUESTED_REVISION=requested,
+                       FALLBACK_REVISION=self.fallback, GITHUB_OUTPUT=str(out))
+            result = subprocess.run(["bash", "-e", "-c", self.selector["run"]], env=env, capture_output=True, text=True)
+            return result, out.read_text() if out.exists() else ""
+
+    @skip_on_windows
     def test_source_selection(self):
         for requested, expected in (("", self.fallback), ("abc1234", "abc1234")):
-            with self.subTest(requested=requested), tempfile.TemporaryDirectory() as tmp:
-                out = Path(tmp) / "output"
-                env = dict(os.environ, REQUESTED_REVISION=requested,
-                           FALLBACK_REVISION=self.fallback, GITHUB_OUTPUT=str(out))
-                result = subprocess.run(["bash", "-e", "-c", self.selector["run"]], env=env, capture_output=True, text=True)
+            with self.subTest(requested=requested):
+                result, output = self.run_selector(requested)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(out.read_text(), f"revision={expected}\n")
+                self.assertEqual(output, f"revision={expected}\n")
+        for requested in ("abc1234\nrevision=evil", "abc1234\n", "abc1234\rdef", "abc1234\r"):
+            with self.subTest(requested=requested):
+                result, output = self.run_selector(requested)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("must be a single line", result.stderr)
+                self.assertEqual(output, "")
 
     def run_guard(self, requested, package_sha, resolve=True):
         with tempfile.TemporaryDirectory() as tmp:
@@ -59,6 +75,7 @@ class WorkflowShaTest(unittest.TestCase):
             result = subprocess.run(["bash", "-c", self.provenance["run"]], env=env, capture_output=True, text=True)
             return result, output.read_text() if output.exists() else ""
 
+    @skip_on_windows
     def test_package_guard(self):
         package_sha = "a" * 40
         result, output = self.run_guard("", package_sha, resolve=False)
