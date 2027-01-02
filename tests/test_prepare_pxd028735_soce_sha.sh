@@ -10,6 +10,7 @@
 # dataset is downloaded. A run that gets past the check stops at the stub.
 # When a case sets FAKE_HYE_FASTA, the stub serves that file for the HYE FASTA
 # request only, so the run gets one step further: to the first mzML download.
+# shellcheck disable=SC2319 # $? is the result of the condition on purpose: check() needs it
 set -euo pipefail
 IFS=$'\n\t'
 

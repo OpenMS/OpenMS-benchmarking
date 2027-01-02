@@ -157,7 +157,7 @@ chmod +x "$TMP/bin/git"
 # stub were ever bypassed the step would run real git against the fixture
 # directory, so this is asserted once, before any case runs.
 total=$((total + 1))
-resolved_git="$(PATH="$TMP/bin:$PATH" TMP="$TMP" bash -c 'command -v git')"
+resolved_git="$(PATH="$TMP/bin:$PATH" bash -c 'command -v git')"
 if [[ ! -x "$TMP/bin/git" || "$resolved_git" != "$TMP/bin/git" ]]; then
   failed=$((failed + 1))
   echo "FAIL: child environment resolves git to '$resolved_git', expected '$TMP/bin/git'" >&2

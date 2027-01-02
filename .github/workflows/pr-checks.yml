@@ -39,6 +39,10 @@ jobs:
             bash -n "$f"
           done
 
+      - name: Run shellcheck
+        shell: bash
+        run: shellcheck --severity=warning benchmark/*.sh tests/*.sh
+
       - name: Validate benchmark definitions
         run: python benchmark/validate_definitions.py
 

@@ -9,6 +9,7 @@
 #
 # Offline: FileMerger is replaced by a stub that records the call and fails,
 # so nothing is merged. A run that gets past the check stops at that stub.
+# shellcheck disable=SC2319 # $? is the result of the condition on purpose: check() needs it
 set -euo pipefail
 IFS=$'\n\t'
 

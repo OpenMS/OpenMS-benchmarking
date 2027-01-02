@@ -109,6 +109,7 @@ rm -f "${RESULTS_DIR}/openswath.json"
 check "missing openswath.json" "openswath.json is missing"
 
 # --- a broken diagnostics call must be reported, not swallowed --------------
+# shellcheck disable=SC2034  # read by report_openswath_failure, which is loaded with eval
 SCRIPT_DIR="${TMP}"   # openswath_diagnostics.py is not here
 if report_openswath_failure >/dev/null 2>&1; then
   fail "a failing diagnostic script must return non-zero so the caller can say so"
